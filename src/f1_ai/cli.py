@@ -6,10 +6,9 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import time
 
 from . import __version__, API_VERSION, CORE_VERSION
-from .api import adapter
+from .api import DEFAULT_GAME
 from .core.models import DEFAULT_LATERAL, LAWS, LATERAL_IDS
 from .files import preflight
 from .jobs import Cancelled, JobLog, diagnostic, write_report
@@ -95,20 +94,25 @@ def execute(args, *, progress=None):
         from .observations import telemetry
 
         return telemetry(args, load(args.report), progress=progress)
-    if op == "qualifying":
-        from .observations import qualifying
+    from .catalog import GAMES, operation
 
-        return qualifying(args, progress=progress)
     if op == "games":
-        from .catalog import GAMES
-
         return dict(games=list(GAMES.values()))
-    game = adapter(args.game_id)
+    handler = operation(args.game_id, op)
+    if op == "qualifying":
+        return handler(
+            baseline_run=args.baseline_run,
+            candidate_run=args.candidate_run,
+            track=args.track,
+            category=args.category,
+            length_m=args.length_m,
+            predicted_gain=args.predicted_gain,
+            finish_plane=args.finish_plane,
+            segments=args.segments,
+            progress=progress,
+        )
     if op == "native-reference":
-        from .games.f1_25.reference import reference
-
-        return reference(
-            game,
+        return handler(
             args.game,
             tracks=args.track,
             all_tracks=args.all_tracks,
@@ -119,9 +123,7 @@ def execute(args, *, progress=None):
             progress=progress,
         )
     if op == "trajectory":
-        from .games.f1_25.trajectory import trajectory
-
-        return trajectory(
+        return handler(
             args.package,
             args.game,
             backend=args.backend,
@@ -133,11 +135,9 @@ def execute(args, *, progress=None):
             progress=progress,
         )
     if op == "export":
-        from .swofty_export import export
-
         if args.destination is not None and args.destination.suffix.lower() != ".zip":
             raise ValueError("Choose a new ZIP output filename")
-        return export(
+        return handler(
             args.package,
             args.game,
             args.destination,
@@ -148,9 +148,7 @@ def execute(args, *, progress=None):
             progress=progress,
         )
     if op in ("generate", "strategy"):
-        from .games.f1_25.native import generate
-
-        return generate(
+        return handler(
             args.package,
             args.game,
             classes=args.classes,
@@ -166,48 +164,12 @@ def execute(args, *, progress=None):
             progress=progress,
         )
     if op == "detect":
-        return asdict(game.detect(args.game))
-    from .swofty import inspect
-    from .games.f1_25.analysis import candidate, main_grid, profiles, route_view
-
-    start = time.perf_counter()
-    if progress:
-        progress(0, 0, "Checking package contents")
-    package = inspect(args.package)
-    result = package.summary()
-    result["timing_s"] = dict(inspect=time.perf_counter() - start)
-    if op == "inspect":
-        if args.plot_data and "AISplineData" in package.roots:
-            try:
-                result["plot"] = route_view(package.roots["AISplineData"])
-            except (KeyError, AttributeError, IndexError, TypeError, ValueError):
-                result["warnings"] = ["Cannot plot this route. Run validate for the first geometry error."]
-        return result
-    if op == "validate":
-        grid = main_grid(package)
-        if args.plot_data:
-            result["plot"] = route_view(package.roots["AISplineData"], grid)
-        result.update(
-            length_m=grid["length_m"],
-            status="Passed" if not result["missing"] else "Failed",
-            scope="ZIP metadata, ERP index, selected BXML checksums, resource presence and main route only",
-        )
-        return result
-    if op == "optimize":
-        result.update(candidate(package))
-        return result
-    build = game.detect(args.game)
-    build.require("profiles")
-    start = time.perf_counter()
-    if progress:
-        progress(0, 0, "Reading vehicle data")
-    fleet = game.fleet(args.game, args.classes or build.classes)
-    result["timing_s"]["vehicles"] = time.perf_counter() - start
-    start = time.perf_counter()
-    result.update(
-        profiles(
-            package,
-            fleet,
+        return asdict(handler(args.game))
+    if op == "profiles":
+        return handler(
+            args.package,
+            directory=args.game,
+            classes=args.classes,
             fuel_kg=args.fuel,
             grip=args.grip,
             wing=args.wing,
@@ -218,14 +180,7 @@ def execute(args, *, progress=None):
             pit_speeds=args.pit,
             progress=progress,
         )
-    )
-    result["timing_s"]["solve"] = time.perf_counter() - start
-    result["build"] = asdict(build)
-    result["cache_key"] = build.cache_key(
-        {"package": result["package_sha256"], **{k: row["vtf_sha256"] for k, row in result["profiles"].items()}},
-        result["settings"],
-    )
-    return result
+    return handler(args.package, plot_data=getattr(args, "plot_data", False), progress=progress)
 
 
 def parser(parser_class=argparse.ArgumentParser):
@@ -243,6 +198,7 @@ def parser(parser_class=argparse.ArgumentParser):
         command = commands.add_parser(name, parents=[common], allow_abbrev=False)
         if name in (
             "detect",
+            "qualifying",
             "inspect",
             "validate",
             "optimize",
@@ -253,7 +209,7 @@ def parser(parser_class=argparse.ArgumentParser):
             "strategy",
             "export",
         ):
-            command.add_argument("--game-id", default="f1_25", help="Select an ID from the games command")
+            command.add_argument("--game-id", default=DEFAULT_GAME, help="Select an ID from the games command")
         if name in ("inspect", "validate", "generate", "strategy", "export", "native-reference"):
             command.add_argument("--plot-data", action="store_true", help="Include local route and VP plot data")
         return command
@@ -356,9 +312,7 @@ def parser(parser_class=argparse.ArgumentParser):
         pace.add_argument(flag, nargs=2, action="append", type=Path, required=True, metavar=("CAPTURE", "CONTEXT"))
     pace.add_argument("--track", required=True, help="Track ID in all capture declarations")
     pace.add_argument("--length-m", type=float, required=True)
-    pace.add_argument(
-        "--class", dest="category", required=True, choices=("f1_2025", "f1_2026", "f2_2024", "f2_2025", "f2_2026")
-    )
+    pace.add_argument("--class", dest="category", required=True, help="See qualifying_classes in games")
     pace.add_argument("--finish-plane", type=Path)
     pace.add_argument("--segments", type=Path, help="Optional common corner sections receipt")
     pace.add_argument("--predicted-gain", type=float, help="Estimated gain in seconds")

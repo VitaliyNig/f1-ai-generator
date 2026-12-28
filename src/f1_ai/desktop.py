@@ -105,7 +105,7 @@ ACTIONS = {
 }
 
 
-def command(operation, fields):
+def command(operation, fields, *, build=None):
     """Build argv without shell expansion, hidden defaults or silent feature fallback."""
     action = ACTIONS[operation]
     argv = [operation]
@@ -125,6 +125,15 @@ def command(operation, fields):
         game = fields.get("game_id", next(iter(GAMES)))
         if game not in GAMES:
             raise ValueError("Choose a supported game.")
+        if build is not None and operation in GAMES[game]["requires"]:
+            if build.get("game") != game or build.get("adapter") != GAMES[game]["adapter"]:
+                raise ValueError("Check this installation again with the selected adapter.")
+            required = GAMES[game]["requires"][operation]
+            if operation == "generate" and fields.get("mode", "measured") == "measured":
+                required += ("measured",)
+            missing = [key for key in required if key not in build.get("capabilities", ())]
+            if missing:
+                raise ValueError("Unavailable for the detected build: " + ", ".join(missing))
         argv.extend(("--game-id", game))
     if operation in ("inspect", "validate", "generate", "strategy", "export", "native-reference"):
         argv.append("--plot-data")

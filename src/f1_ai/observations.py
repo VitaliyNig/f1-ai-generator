@@ -6,9 +6,7 @@ import csv
 import hashlib
 import io
 import json
-import math
 from pathlib import Path
-import re
 
 import numpy as np
 
@@ -105,12 +103,14 @@ def aligned(csv_path, report, car):
 
 def capture_comparison(live, validation, report, car, *, calibrate=False, progress=None):
     """Compare AI cohort medians on measured bins. Never label them a team's observed performance."""
-    from .games.f1_25.line_telemetry import compare_samples
+    from .catalog import operation
+
+    compare_samples = operation(report.get("game"), "ai_cohort")
 
     reference = _profile(report, car)
     package, slash, team = car.partition("/")
-    if report.get("game") != "f1_25" or not slash or not team:
-        raise ValueError("Select one F1 25 VTF profile for the comparison")
+    if not package or not slash or not team:
+        raise ValueError("Select one vehicle profile for the comparison")
     if calibrate and not validation:
         raise ValueError("Calibration requires a separate validation session")
     traces = {}
@@ -189,85 +189,3 @@ def telemetry(args, report, progress=None):
         ).hexdigest(),
     )
     return data
-
-
-def qualifying(args, progress=None):
-    """Use only the explicit paths supplied by the caller. Never follow capture paths from a report."""
-    from .games.f1_25 import pace_evidence, F125
-
-    if not re.fullmatch(r"[a-z0-9_]{1,72}", args.track) or not 1 <= args.length_m <= 50_000:
-        raise ValueError("Provide a native track code and length in metres")
-    before, after = args.baseline_run, args.candidate_run
-    if len(before) > 8 or len(after) > 8:
-        raise ValueError("Use one to eight sessions per side")
-    if args.predicted_gain is not None and not math.isfinite(args.predicted_gain):
-        raise ValueError("Expected finite predicted gain")
-    contexts = {}
-    files = {}
-
-    def metadata(path):
-        with path.open("rb") as stream:
-            raw = stream.read((8 << 20) + 1)
-        if len(raw) > 8 << 20:
-            raise ValueError("Telemetry metadata exceeds 8 MiB")
-        inputs = json.loads(
-            raw,
-            object_pairs_hook=pace_evidence._unique,
-            parse_constant=pace_evidence._number,
-            parse_float=pace_evidence._number,
-        )
-        if not isinstance(inputs, dict):
-            raise ValueError("Expected telemetry metadata object")
-        return inputs, hashlib.sha256(raw).hexdigest()
-
-    for side, pairs in (("before", before), ("after", after)):
-        records = []
-        for src, context in pairs:
-            if src.resolve().suffix.lower() not in (".gz", ".jsonl") or not src.is_file():
-                raise ValueError("Select an explicit packets.bin.gz or capture.jsonl file")
-            doc, digest = metadata(context)
-            if not doc.get("session_uid"):
-                raise ValueError("Declare the recorded session_uid explicitly")
-            records.append(doc)
-            files.setdefault(side, []).append(digest)
-        contexts[side] = records
-    options = {}
-    for key in ("finish_plane", "segments"):
-        path = getattr(args, key)
-        if path is not None:
-            options[key], files[key] = metadata(path)
-
-    if progress:
-        progress(0, 0, "Verifying input declarations")
-    comparison = pace_evidence.compare(
-        [p[0] for p in before],
-        [p[0] for p in after],
-        track=args.track,
-        package=args.category + "_vehicle_package",
-        native_length=args.length_m,
-        predicted_gain_s=args.predicted_gain,
-        before_context=contexts["before"],
-        after_context=contexts["after"],
-        progress=progress,
-        **options,
-    )
-    status = comparison["status"]
-    outcome = {
-        "insufficient_data": "Failed",
-        "inconclusive": "Inconclusive",
-        "slower": "Failed",
-        "faster": "Review",
-    }[status]
-    return dict(
-        status=outcome,
-        game=F125.game,
-        adapter=F125.version,
-        track=args.track,
-        evidence=comparison,
-        method="qualifying-paired/1",
-        metadata_sha256=files,
-        applied=False,
-        settings=dict(category=args.category, length_m=args.length_m, predicted_gain_s=args.predicted_gain),
-        scope="Recorded offline qualifying only. UDP does not authenticate installed content. "
-        "Results describe the declared comparison and cannot accept a model or candidate.",
-    )

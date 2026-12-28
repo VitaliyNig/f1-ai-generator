@@ -51,6 +51,14 @@ assert not any(k.startswith(('f1_ai.games', 'bpy', 'editor')) for k in sys.modul
             self.assertEqual(build.capabilities, ("inspect",))
             with self.assertRaises(ValueError):
                 build.require("export")
+            from dataclasses import replace
+            self.assertEqual(build.project_format, "Swofty/1")
             first = build.cache_key({}, {})
+            for field in ("version", "adapter", "resource_format", "calibration", "model",
+                          "championship", "telemetry", "project_format", "game"):
+                with self.subTest(field=field):
+                    self.assertNotEqual(first, replace(build, **{field: "changed"}).cache_key({}, {}))
+            self.assertNotEqual(first, build.cache_key({"profile": "updated"}, {}))
+            self.assertNotEqual(first, build.cache_key({}, {"model": "changed"}))
             (Path(root)/"F1_25.exe").write_bytes(b"different")
             self.assertNotEqual(first, adapter("f1_25").detect(root).cache_key({}, {}))

@@ -1,17 +1,15 @@
-"""Display metadata shared by the standalone CLI and desktop."""
+"""Registered application operations and display metadata for standalone clients."""
 
-from .games.f1_25 import CLASSES, F125
-from .games.f1_25.reference_tracks import TRACKS
+from .api import adapter
+from .games.f1_25 import application as f1_25
 
-GAMES = {
-    F125.game: dict(
-        game=F125.game,
-        adapter=F125.version,
-        title="F1 25",
-        status="experimental",
-        classes=CLASSES,
-        reference_layouts=TRACKS,
-        recorded_telemetry=("aligned-si/1", "ai-5m-median/1", "qualifying-paired/1"),
-        wing_options=("very_low", "low", "medium", "high", "very_high"),
-    ),
-}
+
+_APPLICATIONS = {f1_25.DESCRIPTION["game"]: f1_25}
+GAMES = {key: app.DESCRIPTION for key, app in _APPLICATIONS.items()}
+
+
+def operation(game_id, name):
+    """Resolve an installed adapter by ID. Input packages cannot supply Python names or code."""
+    if not isinstance(game_id, str) or game_id not in _APPLICATIONS:
+        raise ValueError(f"Unsupported game {game_id}")
+    return _APPLICATIONS[game_id].resolve(adapter(game_id), name)

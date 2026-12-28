@@ -44,6 +44,51 @@ class Desktop(unittest.TestCase):
             self.parse("profiles", pit_entry=20.0)
         self.assertEqual(self.parse("profiles", pit_cap=18, pit_entry=20, pit_exit=25).pit, [18.0, 20.0, 25.0])
 
+    def test_detected_build_restricts_only_installation_dependent_actions(self):
+        info = dict(game="f1_25", adapter=GAMES["f1_25"]["adapter"], capabilities=("inspect",))
+        for op in ("detect", "inspect", "validate", "optimize", "experiment"):
+            with self.subTest(op=op):
+                self.assertEqual(desktop.command(op, self.base, build=info)[0], op)
+        for op in ("profiles", "generate", "strategy", "trajectory", "export", "native-reference"):
+            with self.subTest(op=op), self.assertRaisesRegex(ValueError, "Unavailable"):
+                desktop.command(op, self.base, build=info)
+        info["capabilities"] = ("native_brakes", "native_vp")
+        with self.assertRaisesRegex(ValueError, "measured"):
+            desktop.command("generate", self.base, build=info)
+        fields = dict(self.base, mode="geometry", pit_limit_mps=20)
+        self.assertIn("geometry", desktop.command("generate", fields, build=info))
+        with self.assertRaisesRegex(ValueError, "again"):
+            desktop.command("generate", fields, build=dict(info, adapter="changed"))
+
+    def test_registered_operations_are_explicit(self):
+        from f1_ai.catalog import operation
+
+        for game_id in GAMES:
+            for name in (
+                *GAMES[game_id]["requires"],
+                "detect",
+                "inspect",
+                "validate",
+                "optimize",
+                "qualifying",
+                "ai_cohort",
+            ):
+                with self.subTest(name=name):
+                    self.assertTrue(callable(operation(game_id, name)))
+        for game_id, name in (
+            ("future", "detect"),
+            (None, "inspect"),
+            ([], "export"),
+            ("f1_25", "__import__"),
+            ("f1_25", "_package"),
+        ):
+            with self.subTest(game=game_id, name=name), self.assertRaises(ValueError):
+                operation(game_id, name)
+        with self.assertRaisesRegex(ValueError, "measured"):
+            operation("f1_25", "strategy")(None, None, mode="geometry")
+        with self.assertRaisesRegex(ValueError, "Unsupported game"):
+            cli.execute(self.cli.parse_args(["inspect", "missing.zip", "--game-id", "future"]))
+
     def test_reference_scope_and_resolution_are_explicit(self):
         default = self.parse("native-reference")
         self.assertTrue(default.plot_data)

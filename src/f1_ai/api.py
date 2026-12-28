@@ -4,6 +4,8 @@ from typing import Protocol
 
 from . import API_VERSION, CORE_VERSION, __version__
 
+DEFAULT_GAME = "f1_25"
+
 
 @dataclass(frozen=True)
 class GameBuild:
@@ -18,6 +20,7 @@ class GameBuild:
     model: str
     championship: str
     telemetry: str | None = None
+    project_format: str | None = None
 
     def require(self, feature):
         if feature not in self.capabilities:

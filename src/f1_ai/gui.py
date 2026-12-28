@@ -746,7 +746,7 @@ class Window:
                 fields = dict(game=self.inputs["game"].get().strip(), game_id=self.game_id.get())
             else:
                 fields = self.fields()
-            args = desktop.command(operation, fields)
+            args = desktop.command(operation, fields, build=self.build)
             self.job = desktop.ChildJob(args)
         except (ValueError, KeyError, OSError) as exc:
             self.notify("CHECK INPUT", exc, ORANGE)
