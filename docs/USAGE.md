@@ -14,6 +14,10 @@ A ZIP must contain root-level metadata files named swofty.json and manifest.json
 - `telemetry training.csv lap.json --car f1_2026_vehicle_package/ferrari --format ai --validation other.csv --calibrate` reports five-metre bin residuals and checks a training offset on a distinct session. This comparison uses the opposite sign, observed minus model. See [recorded telemetry](TELEMETRY.md) for recording columns, caveats and `qualifying` packet replay.
 - `benchmark --out baseline.json` and `compare baseline.json candidate.json` operate on synthetic reports. Use identical machines and versions.
 
+### Comparing installed references
+
+Run `f1-ai native-reference --game $game --track monza --out monza.json --human` before selecting a larger panel. A failed comparison still produces a report. See the [selection and interpretation guide](INSTALLED_REFERENCES.md) and [measurement rules](METRICS.md). No track ZIP is required.
+
 ### Native brake settings and VP clocks
 
 `generate track.zip --game DIR --class f1_2026 --team ferrari --pit-limit-mps 20 --directory NEW` uses the existing lane and marker IDs. Omit the team and class filters for all three racing classes. The example uses a 20 m/s test limit. Supply the actual limit for the intended run. The geometry calculation defaults to medium wing and a pressure ratio of 1.0. No automatic track-specific tuning takes place. TRN, active aero and controller data are outside this calculation.

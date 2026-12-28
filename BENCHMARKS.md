@@ -14,7 +14,13 @@ Record both commit SHAs, model versions, commands, seed when relevant, input has
 
 Use [the physics lab](docs/PHYSICS_LAB.md) for extended analytical, sensitivity, convergence and disturbance checks. Keep the original six-case benchmark for comparisons with early versions. The two schemas cannot be mixed. [RFC 0001](research/0001-lateral-projection.md) pre-registers the acceptance rules.
 
+## Local installed panel
+
+Follow the [installed reference protocol](docs/INSTALLED_REFERENCES.md) for measurements on a verified installation. The local report separates fully measured, incomplete and rejected inputs. Full runs include every team in the three measured categories. Aggregate scores, shared clock extents, analytical uncertainty and cross-class transfer use the [measurement rules](docs/METRICS.md). Keep reports private.
+
 ## Hosted runs
+
+Both Linux runners use one OpenBLAS and one OpenMP thread, the Nehalem OpenBLAS target and a common libm CPU capability mask. The workflow disables optional NumPy CPU dispatch on both hosts using the dispatch list of the pinned wheel. Otherwise equal dependency versions can still produce different input bytes on two CPU families. The CPU policy applies to the hosted comparison. It does not establish exact cross-platform reproducibility.
 
 Each proposed change runs against immutable control tests, the base suite and the candidate suite. Byte-identical files at the same relative path run once. A changed historical module runs alongside its replacement. An empty inventory, skipped check or repeated identity fails the suite.
 

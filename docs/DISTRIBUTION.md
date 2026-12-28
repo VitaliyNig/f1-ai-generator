@@ -39,6 +39,21 @@ From a clean source revision use a Windows x64 Python 3.14 environment with the 
 
 `WHEEL-SHA256.txt` covers the wheel. `SHA256SUMS.txt` covers every file under `f1-ai` using names relative to that folder. The verifier checks the file inventory in both directions. The checksums can reveal damage or an unintended change. They cannot establish who published the build. Do not equate reproducible wheel output with a reproducible Windows binary.
 
+## Portable folder
+
+Keep the entire `f1-ai` directory together. Its `README.md`, `docs`, research protocols, license, third-party notices, runtime, local checksums and verifier travel with the executable. No source checkout, Python installation or wheel is needed to run it. Put reports and new track packages outside this directory. Verification checks for unexpected files as well as missing or changed files.
+
+From the copied directory run the following in PowerShell. Use a trusted copy of the verifier. An independently supplied SHA-256 for `CHECKSUMS.sha256` can be passed as `-ManifestSha256`. Without it the check covers only consistency with the local inventory.
+
+```powershell
+.\VERIFY.ps1
+.\f1-ai.exe --check-gui
+.\f1-ai.exe benchmark --human
+.\f1-ai.exe games
+```
+
+For the local solver variant run `.\f1-ai.exe --check-solver` too. A successful check establishes runtime availability. It does not certify track performance, rights or publisher identity.
+
 ## Component review
 
 | Boundary | Evidence | Remaining work before redistribution |

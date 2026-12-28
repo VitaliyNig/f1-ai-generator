@@ -1,7 +1,7 @@
 # Architecture and API v1
 
 ```text
-GUI → CLI → Swofty ZIP boundary → F1 25 readers and policies
+GUI → CLI → operation registry → F1 25 package and installation handlers
 Host application → pinned Python package → F1 25 adapter
                                        ↓
                           normalized grids and vehicle laws
@@ -15,15 +15,15 @@ The core imports neither a game nor a UI. It uses NumPy and SciPy. Radau optimiz
 
 ```python
 from f1_ai.api import adapter
-from f1_ai.swofty import inspect
-from f1_ai.games.f1_25.analysis import profiles
+from f1_ai.catalog import operation
 
 game = adapter("f1_25", api=1)
 build = game.detect(game_directory)
 build.require("profiles")
-package = inspect(track_zip)
-fleet = game.fleet(game_directory, ["f1_2025"])
-report = profiles(package, fleet, fuel_kg=5., qualifying=True)
+summary = operation(game.game, "inspect")(track_zip)
+report = operation(game.game, "profiles")(
+    track_zip, directory=game_directory, classes=["f1_2025"], fuel_kg=5., qualifying=True
+)
 ```
 
 The measured trajectory adapter calls the same mesh and Radau implementation as the embedded worker. It owns native gate bounds, collision queries, branch pins, shift validation and the class ensemble. The standalone front end resolves all local inputs before solving. Diagnostic calculations may return incomplete contact evidence. The measured command requires three real VTF categories and separates a continuous solution from the checked native curve. See [trajectory review](docs/TRAJECTORY.md).
@@ -34,13 +34,15 @@ Versioned entry points are adapter, GameBuild, Circuit and optimize in f1_ai.api
 
 The grid kernel expects stations_m starting at zero, length_m including the closing arc, grade_rad, absolute kappa_h and signed kappa_v in inverse metres. Positive vertical curvature adds load. Incoming bank is positive toward the inside. Velocity is in m/s, forces in N, mechanical power in W and energy in J. The public API must preserve native metadata outside the kernel.
 
-Package, API, core, adapter, game version, build SHA, resource family, championship set, calibration and model are separate. A missing telemetry protocol means no native protocol support. GameBuild.cache_key includes these fields, configuration and source hashes. Reports store keys, no cross-run disk cache is enabled here. Host applications must pin reviewed commits, verify content, and invalidate dependent outputs on changes.
+Package, API, core, adapter, game version, build SHA, project format, resource family, championship set, calibration and model are separate. A missing telemetry protocol means no native protocol support. GameBuild.cache_key includes these fields, configuration and source hashes. Reports store keys, no cross-run disk cache is enabled here. Host applications must pin reviewed commits, verify content, and invalidate dependent outputs on changes.
 
 ## Native output
 
 `games.f1_25.native` prepares one set of measured inputs. `Job.solve` produces brakes, VP and optional strategy fragments. `export_plan` validates per-car ownership and gathers permitted replacements. The Swofty integration controls the ZIP, fuel document merge and publication. See [export and integrity checks](docs/EXPORT.md). The normalized kernel has no knowledge of ERPs or ZIPs.
 
 ## Extending the system
+
+See the [developer guide](docs/DEVELOPMENT.md) for runnable examples, adapter operations, unit conventions and an integration checklist.
 
 For a research vehicle, implement the force and power methods shown in benchmarks.ReferenceVehicle and pass it explicitly to simulate. Record its ID, units, inputs, domain, assumptions, validation and compatibility. Use separate configuration for experimental solvers. Stable promotion requires a second review.
 

@@ -27,6 +27,7 @@ $game = "C:\Games\F1 25"
 $track = ".\track.zip"
 & $python -m f1_ai games
 & $python -m f1_ai detect $game
+& $python -m f1_ai native-reference --game $game --track monza --out monza.json --human
 & $python -m f1_ai inspect $track --human
 & $python -m f1_ai validate $track --human
 & $python -m f1_ai profiles $track --game $game --class f1_2026 --qualifying --fuel 5 --human --out lap.json
@@ -45,9 +46,10 @@ Use new output filenames. Keep full reports local. For a support request use `--
 | Other executable or missing handling assets | Package inspection only. Vehicle analysis fails closed |
 | [Offline export](docs/EXPORT.md) | Experimental for supported full-roster packages with an existing line and measured surface |
 | [Physics lab](docs/PHYSICS_LAB.md) | 21 synthetic controls with separate numerical and physical evidence, model selection and comparison |
+| [Installed references](docs/INSTALLED_REFERENCES.md) | Compare native and generated clocks, brakes and strategy for up to 28 local layouts. No game launch or output package |
 | [Recorded telemetry](docs/TELEMETRY.md) | Aligned lap, recorded AI cohort, held-out error and offline paired qualifying observations |
 | Full TRN certification, in-game validation, future games | Unavailable |
 
-[User guide](docs/USAGE.md) · [API and architecture](ARCHITECTURE.md) · [Models](docs/MODELS.md) · [Benchmarks](BENCHMARKS.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
+[User guide](docs/USAGE.md) · [Desktop](docs/DESKTOP.md) · [Measurement rules](docs/METRICS.md) · [Developer guide](docs/DEVELOPMENT.md) · [API and architecture](ARCHITECTURE.md) · [Models](docs/MODELS.md) · [Benchmarks](BENCHMARKS.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
 
 Original code is distributed under [MIT](LICENSE). Game data and third-party components retain their own terms. See [distribution review](docs/DISTRIBUTION.md).

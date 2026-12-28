@@ -7,7 +7,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $revision = git -C $root rev-parse HEAD
-if ($LASTEXITCODE -ne 0 -or (git -C $root status --porcelain -- src tools README.md docs LICENSE pyproject.toml)) {
+if ($LASTEXITCODE -ne 0 -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing source revision.' }
+$changes = git -C $root status --porcelain --untracked-files=all
+if ($LASTEXITCODE -ne 0 -or $changes) {
     throw 'Build a clean source revision.'
 }
 if ((Test-Path -LiteralPath $Output) -and (Get-ChildItem -LiteralPath $Output -Force)) {
@@ -25,14 +27,10 @@ $env:PYTHONPATH = (Join-Path $root 'src') + ';' + $env:PYTHONPATH
 & $Python -m PyInstaller --onedir --name f1-ai --noupx --log-level WARN --workpath $Work --specpath $Work --distpath $Output --paths (Join-Path $root 'src') --exclude-module casadi --exclude-module matplotlib --exclude-module PIL --exclude-module pytest --exclude-module IPython --exclude-module pandas --exclude-module torch --exclude-module warp (Join-Path $root 'tools/windows.py')
 if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
 $bundle = Join-Path $Output 'f1-ai'
-Copy-Item -LiteralPath (Join-Path $root 'LICENSE'),(Join-Path $root 'README.md') -Destination $bundle
 Set-Content -LiteralPath (Join-Path $bundle 'REVISION.txt') -Value $revision -Encoding ascii
-$docs = Join-Path $bundle 'docs'
-New-Item -ItemType Directory -Path $docs | Out-Null
-foreach ($doc in (git -C $root ls-files -- 'docs/*.md')) {
-    if ($doc -notmatch '^docs/[A-Za-z0-9_-]+\.md$') { throw "Review unexpected documentation path $doc" }
-    Copy-Item -LiteralPath (Join-Path $root $doc) -Destination $docs
-}
+& $Python -B (Join-Path $root 'tools/collect_guides.py') $bundle
+if ($LASTEXITCODE -ne 0) { throw 'Offline guide verification failed.' }
+Copy-Item -LiteralPath (Join-Path $root 'tools/verify-preview.ps1') -Destination (Join-Path $bundle 'VERIFY.ps1')
 & $Python (Join-Path $root 'tools/preview_notices.py') $bundle
 if ($LASTEXITCODE -ne 0) { throw 'Could not collect notices.' }
 if ($LocalSolver) {
@@ -52,8 +50,15 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'IPOPT failed in the isolated Windows preview.' }
     }
 } finally { $env:PATH = $oldPath }
-Get-ChildItem -LiteralPath $bundle -File -Recurse | Sort-Object FullName | ForEach-Object {
+$inventory = Get-ChildItem -LiteralPath $bundle -File -Recurse -Force | Sort-Object FullName | ForEach-Object {
+    if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected file link.' }
     $relative = $_.FullName.Substring($bundle.Length + 1).Replace('\','/')
     (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $relative
-} | Set-Content -LiteralPath (Join-Path $Output 'SHA256SUMS.txt') -Encoding ascii
+}
+$inner = Join-Path $bundle 'CHECKSUMS.sha256'
+$inventory | Set-Content -LiteralPath $inner -Encoding ascii
+$innerHash = (Get-FileHash -LiteralPath $inner -Algorithm SHA256).Hash.ToLowerInvariant()
+@($inventory) + @($innerHash + '  CHECKSUMS.sha256') | Set-Content -LiteralPath (Join-Path $Output 'SHA256SUMS.txt') -Encoding ascii
+& (Join-Path $bundle 'VERIFY.ps1') -ManifestSha256 $innerHash
+Write-Output "Portable inventory SHA256 $innerHash"
 & (Join-Path $root 'tools/verify-preview.ps1') -Output $Output

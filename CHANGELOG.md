@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.0-alpha.13 · Local preview
+
+- Route standalone work through a registered game adapter. Advertise the project format and installation prerequisites. Reject incompatible schema values on import and export.
+- Add normalized speed grid, vehicle and energy contracts to core 0.4.0 with explicit checks of units, shapes and power coverage. Keep the existing physics laws and API v1.
+- Include the offline guides, research protocols and portable file verifier in the Windows folder. See the [distribution review](docs/DISTRIBUTION.md) for limitations.
+
+## 0.1.0-alpha.12 · Installed data
+
+- Add a read-only comparison across the installed layouts, paired dry and wet clocks, braking episodes, strategies, surface coverage and held-out circuit families. Preserve failed and incomplete comparisons.
+- Add interactive reference plots and a separate hosted comparison runner for 69 synthetic numerical cases.
+
+## 0.1.0-alpha.9 to alpha.11 · Measurements and experiments
+
+- Compare recorded AI laps, independent validation sessions and matched qualifying evidence. Preserve unknown packet fields.
+- Add versioned lateral force laws, three registered comparison protocols and analytical controls. Experimental laws remain opt-in for synthetic and profile analysis. The deployed VP model stays unchanged.
+
+## 0.1.0-alpha.7 to alpha.8 · Line analysis and desktop
+
+- Add measured 3D trajectory optimization, fallback and optional CasADi with IPOPT. Verify candidate gate transfer in memory.
+- Add interactive route, braking, speed and strategy review, cancellation, progress messages, redacted support reports, build identity and local runtime checks.
+
+## 0.1.0-alpha.2 to alpha.6 · Native synthesis and export
+
+- Generate brake settings, main and pit VP clocks, fuel, tyres and energy per vehicle using local resources.
+- Add measured road and pit constraints, full roster selection, guarded repair options and validated export to a separate file. Preserve unrelated track resources.
+
 ## 0.1.0-alpha.1 · Private preview
 
 - Extracted periodic numerical methods, a three-dimensional QSS solver and the initial F1 25 handling adapter.
