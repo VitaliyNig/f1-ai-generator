@@ -16,5 +16,8 @@ ocp = ["casadi>=3.7,<4"]
 [project.scripts]
 f1-ai = "f1_ai.cli:main"
 
+[project.gui-scripts]
+f1-ai-gui = "f1_ai.gui:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
