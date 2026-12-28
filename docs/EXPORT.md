@@ -21,6 +21,10 @@ The current adapter accepts Swofty schema 1 with one declared ERP, one root trac
 
 The solver uses the package wing and pressure. The `--wing auto` research mode is available in measured analysis. It does not silently change a published setup. The pit clock follows `pit_1` at 5 m spacing. Speed caps apply to all serialized intervals touching the limiter. Special classes without a proven database mapping keep their incoming cap. Safety cars receive approximate brake tables and no VP or race strategy.
 
+### Physical review
+
+A verified archive can inherit a pit clearance problem. Check the separate `pit_clearance.status` in the report. Add `--require-pit-clearance` to block output on any rejection or missing clearance evidence. The [pit audit guide](PIT_CLEARANCE.md) explains the static checks, required inputs and changed junctions.
+
 ### Explicit repair options
 
 Use only the options justified by the input report. Pass the same options to verification and export.

@@ -23,6 +23,7 @@ Open the local Windows preview by starting `f1-ai.exe` without arguments. Keep i
 | Installed references | Select one layout, eight common layouts or the full panel, then review [coverage, paired errors and force-law effects](INSTALLED_REFERENCES.md). The optional partial panel cannot certify surface contact. |
 | Physics lab | Choose a lateral force law and a repeat count. Review the [numerical and physical checks](PHYSICS_LAB.md) independently. |
 | Compare versions | Select two compatible benchmark or physics experiment JSON files. Differences are shown per case. |
+| [Pit clearance](PIT_CLEARANCE.md) | Compare the existing route with a connector proposal. Look for red samples on Track and inspect the physical limits in Checks. |
 | Package export | The default performs an in-memory dry run. The package source, controller binding and repair switches determine which changes are permitted. Review [the export contract](EXPORT.md) before enabling writes. |
 
 After **Detect game**, the desktop checks the available operations against that installation. Changing the directory clears the stored build. Run detection again after a game update. Each calculation checks the installed data independently.

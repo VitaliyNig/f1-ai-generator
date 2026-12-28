@@ -2,7 +2,7 @@
 
 The project owner selected [MIT](https://opensource.org/license/mit) for original code. Preserve the license and copyright notice in substantial copies, including vendored code. [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) has additional patent and notice provisions. [MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/FAQ/) would impose file-level sharing obligations. This review does not grant rights to any game or third-party asset.
 
-The preview wheel is pure Python. It does not redistribute Python, Tcl/Tk, native solver DLLs or an ERP executable. NumPy and SciPy are installed separately. Retain the exact selected wheel notices, including bundled BLAS and compiler runtimes, in any future bundled build. The numerical stack uses [NumPy](https://numpy.org/doc/stable/license.html) and [SciPy](https://github.com/scipy/scipy/blob/main/LICENSE.txt) under their respective distribution terms. Optional [CasADi](https://web.casadi.org/docs/) uses the LGPL. Audit the actual [IPOPT](https://github.com/coin-or/Ipopt) binary, linear solvers, plugins and vendor notices before redistributing any of them.
+The preview wheel is pure Python. It does not redistribute Python, Tcl/Tk, native solver DLLs or an ERP executable. NumPy and SciPy are installed separately. For the full set of checks install the wheel with the extras `ocp,pit` for the nonlinear solver and ray tracer. Retain the exact selected wheel notices, including bundled BLAS and compiler runtimes, in any future bundled build. The numerical stack uses [NumPy](https://numpy.org/doc/stable/license.html) and [SciPy](https://github.com/scipy/scipy/blob/main/LICENSE.txt) under their respective distribution terms. Optional [CasADi](https://web.casadi.org/docs/) uses the LGPL. Audit the actual [IPOPT](https://github.com/coin-or/Ipopt) binary, linear solvers, plugins and vendor notices before redistributing any of them.
 
 This implementation reads ERP resources directly. The local database reader follows the [Swofty GVDB format documentation](https://launcher.swofty.net/reference/gamedb/format.html). No external engine library, editor tool, extracted XML, track model, game archive, telemetry log or third-party track is in the preview wheel. Public distribution is pending review of the derivation and distribution rights of adapter constants, build references and native behavior descriptions. The MIT grant covers only rights held by contributors. Keep staging private until clearance.
 
@@ -17,6 +17,7 @@ The Windows folder is a local, unsigned PyInstaller build. It works offline with
 ```powershell
 .\f1-ai\f1-ai.exe --version
 .\f1-ai\f1-ai.exe --check-gui
+.\f1-ai\f1-ai.exe --check-pit
 .\f1-ai\f1-ai.exe games
 .\f1-ai\f1-ai.exe benchmark --out synthetic.json --human
 .\f1-ai\f1-ai.exe inspect $track
@@ -30,7 +31,7 @@ The Python wheel in the parent folder supports an independent installation. It c
 
 ## Build and verification
 
-From a clean source revision use a Windows x64 Python 3.14 environment with the runtime requirements, setuptools, PyInstaller and pefile installed. Use fresh build and output directories. Wheel construction uses local dependencies without network access or build isolation. The wheel is built from tracked sources at the recorded commit. Every installed source entry must match. The wheel also has a generated `_revision.py` containing the verified source commit. The CLI reports this identifier when installed outside Git. A local `pip install .` without this marker can report an unknown revision. The default executable supports the deterministic fallback solver. The local-only option includes CasADi and the IPOPT plugin.
+From a clean source revision use a Windows x64 Python 3.14 environment with the runtime requirements, the pit extra (embreex 4.4.0), setuptools, PyInstaller and pefile installed. Use fresh build and output directories. Wheel construction uses local dependencies without network access or build isolation. The wheel is built from tracked sources at the recorded commit. Every installed source entry must match. The wheel also has a generated `_revision.py` containing the verified source commit. The CLI reports this identifier when installed outside Git. A local `pip install .` without this marker can report an unknown revision. The default executable supports the deterministic fallback solver. The local-only option includes CasADi and the IPOPT plugin.
 
 ```powershell
 .\tools\build-preview.ps1 -Python $python -Work $scratch -Output $preview -LocalSolver
@@ -66,6 +67,7 @@ For the local solver variant run `.\f1-ai.exe --check-solver` too. Repeat the ch
 | --- | --- | --- |
 | Python and GUI | The local interpreter license and discovered Tk license files are in `notices`. See [Python terms](https://www.python.org/psf/license/). | Review the exact runtime DLLs, Tcl, OpenSSL, zlib, libffi and Microsoft runtime notices. |
 | NumPy and SciPy | The builder copies installed distribution notices, including numerical libraries where supplied. | Reconcile actual BLAS and compiler runtime DLLs against the notices. |
+| PIT support | The local Windows preview copies the [embreex notice](https://github.com/trimesh/embreex/blob/main/LICENSE) and verifies three extensions and three companion DLLs from the [4.4.0 wheel](https://pypi.org/project/embreex/4.4.0/). | Check exact builds, sources, notices and obligations for [Embree](https://github.com/RenderKit/embree/blob/v4.4.0/LICENSE.txt), [oneTBB](https://github.com/uxlfoundation/oneTBB/blob/master/LICENSE.txt) and the bundled [VC++ runtime](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170). The wrapper notice alone does not clear these binaries. |
 | Freezer | PyInstaller supplies a [license exception for bundled applications](https://pyinstaller.org/en/stable/license.html). The local package license is included. | Verify the particular bootloader and any custom hooks. |
 | CasADi | Installed wheel metadata declares LGPL v3 or later. [Project license](https://github.com/casadi/casadi/blob/main/LICENSE.txt). The solver remains a separate, replaceable directory in `_internal/casadi`. | Verify the matching source, notices and replacement workflow before distribution. |
 | IPOPT and sparse solvers | [IPOPT documentation](https://coin-or.github.io/Ipopt/) describes its EPL license. The local wheel ships EPL 2.0 notices under IPOPT and MUMPS and an EPL 1.0 notice under METIS. | Review the exact binaries, wrappers, upstream source and any additional linked components. A wrapper notice alone is insufficient. |

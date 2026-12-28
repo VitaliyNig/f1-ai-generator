@@ -10,6 +10,18 @@ if __name__ == "__main__":
 
         check()
         raise SystemExit(0)
+    if sys.argv[1:] == ["--check-pit"]:
+        import json
+        from f1_ai.games.f1_25.clearance import Surface
+        from f1_ai.games.f1_25.pit_audit import backend
+
+        version = backend()
+        sample = Surface.from_triangles([[[0, 0, 0], [0, 0, 2], [2, 0, 0]]], ["SDT+"])
+        y, code, ok = sample.ground_hit([[0.5, 0, 0.5], [3, 0, 3]], infer_seams=False)
+        if ok.tolist() != [True, False] or code[0] != "SDT+" or abs(float(y[0])) > 1.0e-6:
+            raise SystemExit("Failed the PIT surface check")
+        print(json.dumps(dict(embreex=version, status="Passed", probes=len(ok))))
+        raise SystemExit(0)
     if sys.argv[1:] == ["--check-solver"]:
         import json
         from f1_ai.core.solver_runtime import ipopt

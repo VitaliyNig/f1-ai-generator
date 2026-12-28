@@ -16,9 +16,11 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m f1_ai.gui
 ```
 
+Use [Pit clearance](docs/PIT_CLEARANCE.md) to review physical conflicts on the existing pit line. On the Windows preview, `f1-ai.exe --check-pit` verifies the bundled ray tracer.
+
 The [measured trajectory review](docs/TRAJECTORY.md) runs the full 3D solver and can check proposed gate changes in memory. An unsafe or unverified candidate never changes a track package.
 
-The Python package installs the `f1-ai` and `f1-ai-gui` commands. Offline use works after installing dependencies. For development, install with `pip install -e ".[ocp]"` to include CasADi. The synthetic benchmark needs neither Blender nor game assets.
+The Python package installs the `f1-ai` and `f1-ai-gui` commands. Offline use works after installing dependencies. For development, install with `pip install -e ".[ocp,pit]"` to include CasADi and the pit ray tracer. The synthetic benchmark needs neither Blender nor game assets.
 
 ## Local track analysis
 

@@ -39,7 +39,7 @@ def stage(source, bundle):
     duplicates = set()
     # With wheels on a supplementary import path PyInstaller may also put
     # copies at the root. Keep the verified version in its wheel location.
-    for package in ("numpy", "scipy"):
+    for package in ("numpy", "scipy", "embreex"):
         for library in (runtime / (package + ".libs")).glob("*.dll"):
             other = runtime / library.name
             if other.exists():
@@ -64,7 +64,7 @@ def collect_notices(home, packages, out):
         for file in directory.glob("license*"):
             if file.is_file():
                 shutil.copyfile(file, out / (directory.name + "-" + file.name))
-    for name in ("numpy", "scipy", "PyInstaller"):
+    for name in ("numpy", "scipy", "embreex", "PyInstaller"):
         dist, entries = packages[name]
         for entry in entries.values():
             if not entry.parts[0].endswith(".dist-info") or ".." in entry.parts:
@@ -98,7 +98,7 @@ def imports(path):
 def audit(bundle):
     runtime = bundle / "_internal"
     home = Path(sys.base_prefix)
-    packages = {name: checked_package(name) for name in ("numpy", "scipy", "PyInstaller")}
+    packages = {name: checked_package(name) for name in ("numpy", "scipy", "embreex", "PyInstaller")}
     if (runtime / "casadi").exists():
         dist = distribution("casadi")
         packages["casadi"] = dist, {entry.as_posix(): entry for entry in dist.files}
@@ -114,14 +114,21 @@ def audit(bundle):
     )
     if not (bundle / "f1-ai.exe").is_file() or not (runtime / "python314.dll").is_file():
         raise ValueError("Missing executable or Python runtime")
-    numpy_info = "numpy-" + packages["numpy"][0].version + ".dist-info"
-    if not (runtime / numpy_info / "METADATA").is_file():
-        raise ValueError("Missing matching NumPy metadata")
-    for folder in runtime.glob("*.dist-info"):
+    metadata = {name + "-" + packages[name][0].version + ".dist-info": name for name in ("numpy", "embreex")}
+    if {folder.name for folder in runtime.glob("*.dist-info")} != set(metadata):
+        raise ValueError("Expected the matching NumPy and embreex metadata only")
+    for name, owner in metadata.items():
+        folder = runtime / name
+        if not (folder / "METADATA").is_file():
+            raise ValueError(f"Missing matching {owner} metadata")
         for file in folder.rglob("*"):
             if file.is_file():
                 key = file.relative_to(runtime).as_posix()
-                inventory["metadata"][key] = check_record(packages["numpy"][1].get(key), file)
+                inventory["metadata"][key] = check_record(packages[owner][1].get(key), file)
+    native = packages["embreex"][1]
+    expected = {key for key in native if key.lower().endswith((".dll", ".pyd"))}
+    if not expected or any(not (runtime / key).is_file() for key in expected):
+        raise ValueError("Missing a native embreex component")
 
     names = set()
     for path in sorted(bundle.rglob("*")):
@@ -145,7 +152,7 @@ def audit(bundle):
         else:
             rel = path.relative_to(runtime)
             source = rel.parts[0].removesuffix(".libs")
-            if source not in ("numpy", "scipy", "casadi"):
+            if source not in ("numpy", "scipy", "casadi", "embreex"):
                 raise ValueError(f"Unexpected runtime library {key}")
             digest = check_record(packages[source][1].get(rel.as_posix()), path)
         inventory["files"][key] = dict(

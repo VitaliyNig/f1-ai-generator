@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.16 · Pit clearance
+
+- Measure static physical and volume constraints from a local Swofty track, native collision data and all handling profiles named by the pit clocks.
+- Compare changed junctions, show failed stations on the map and report the physical verdict separately from ZIP integrity.
+- Add an optional strict export gate and check the bundled ray tracer on Windows. The game adapter is 0.10.0. API 1 and core 0.4.0 are unchanged.
+
 ## 0.1.0-alpha.15 · Windows package verification
 
 - Isolate the freezer search path, validate installed metadata and native file origins, and include a Windows runtime inventory in local builds.

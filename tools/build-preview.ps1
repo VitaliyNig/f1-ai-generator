@@ -31,7 +31,11 @@ $oldPythonPath = $env:PYTHONPATH
 try {
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     $env:PYTHONPATH = (Join-Path $root 'src') + ';' + $oldPythonPath
-    & $Python -m PyInstaller --onedir --name f1-ai --noupx --log-level WARN --workpath $Work --specpath $Work --distpath $frozen --paths (Join-Path $root 'src') --exclude-module casadi --exclude-module matplotlib --exclude-module PIL --exclude-module pytest --exclude-module IPython --exclude-module pandas --exclude-module torch --exclude-module warp (Join-Path $root 'tools/windows.py')
+    $pitLibs = & $Python -B -c "from importlib.metadata import distribution; print(distribution('embreex').locate_file('embreex.libs'))"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $pitLibs -PathType Container)) {
+        throw 'Install the Windows embreex wheel from the pit extra.'
+    }
+    & $Python -m PyInstaller --copy-metadata embreex --hidden-import embreex.rtcore --add-binary "$pitLibs/*.dll:embreex.libs" --onedir --name f1-ai --noupx --log-level WARN --workpath $Work --specpath $Work --distpath $frozen --paths (Join-Path $root 'src') --exclude-module casadi --exclude-module matplotlib --exclude-module PIL --exclude-module pytest --exclude-module IPython --exclude-module pandas --exclude-module torch --exclude-module warp (Join-Path $root 'tools/windows.py')
     if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
 } finally {
     $env:PATH = $oldPath
@@ -56,6 +60,8 @@ $oldPath = $env:PATH
 try {
     $env:PYTHONPATH = $null
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+    & (Join-Path $bundle 'f1-ai.exe') --check-pit
+    if ($LASTEXITCODE -ne 0) { throw 'PIT support failed in the isolated Windows preview.' }
     & (Join-Path $bundle 'f1-ai.exe') --check-gui
     if ($LASTEXITCODE -ne 0) { throw 'Desktop or child process failed in the isolated Windows preview.' }
     if ($LocalSolver) {

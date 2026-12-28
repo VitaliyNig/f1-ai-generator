@@ -65,7 +65,7 @@ Commands write one JSON result to stdout. Use `--human` to show a compact summar
 | 0 | The requested task completed. Check the reported scope and status before drawing conclusions. |
 | 1 | At least one validation check failed. |
 | 2 | Invalid input, missing dependency or processing error. |
-| 3 | The rejected trajectory has a valid report. Its coordinates are for review only. |
+| 3 | A trajectory, [pit audit](PIT_CLEARANCE.md) or physical export gate was rejected. A valid review report is available. A blocked export creates no package. |
 | 130 | Cancellation or keyboard interrupt. |
 
 ```powershell
