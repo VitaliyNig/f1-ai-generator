@@ -41,6 +41,57 @@ class Protocol(unittest.TestCase):
         self.assertTrue(any("Excess force" in msg and state == "Failed" for state, _, msg in checks))
         self.assertTrue(any("force" in msg for _, _, msg in review_rows(self.projected)))
 
+    def test_one_sided_force_bound_preserves_feasible_cases(self):
+        bounded = experiment("bounded/1")
+        self.assertEqual(bounded["status"], "Passed")
+        delta = compare(self.projected, bounded)
+        self.assertEqual(delta["regressions"], [])
+        self.assertEqual(delta["status"], "Inconclusive")
+        for name, row in bounded["cases"].items():
+            self.assertEqual(row["metrics"]["lateral_excess_count"], 0)
+            changed = name in ("bank", "bank-holdout")
+            self.assertEqual(delta["cases"][name]["output_equal"], not changed, name)
+            if changed:
+                self.assertEqual(row["physical_status"], "Passed")
+                self.assertLess(row["metrics"]["vmax_mps"], self.projected["cases"][name]["metrics"]["vmax_mps"])
+
+    def test_bounded_load_sensitivity_and_infeasible_crest(self):
+        law = lateral_law("bounded/1")
+        parameters = dict(
+            normal_static=8000.0,
+            normal_gain=np.array([1.0, -0.7, 0.0]),
+            lateral_static=100.0,
+            lateral_gain=8.0,
+            friction=np.array([1.2, 0.9, 0.7]),
+            exponent=0.2,
+            reference_load=8000.0,
+            minimum_load=1200.0,
+            weight=8000.0,
+        )
+        cap = np.array([60.0, 60.0, 20.0])
+        result = law.limit_apex(cap, **parameters)
+        self.assertTrue(np.all(result <= cap))
+        self.assertEqual(result[-1], 20.0)
+        # Separately solve the scalar balance by Brent interpolation.
+        from scipy.optimize import brentq
+
+        for i in range(2):
+
+            def force(v):
+                load = 8000.0 + parameters["normal_gain"][i] * v * v
+                return parameters["friction"][i] * load**0.8 * 8000.0**0.2 - abs(8.0 * v * v - 100.0)
+
+            self.assertAlmostEqual(result[i], brentq(force, 0.0, 60.0), places=10)
+        for kwargs in (
+            dict(exponent=-0.1),
+            dict(exponent=1.1),
+            dict(lateral_static=10001.0),
+            dict(normal_gain=-2.0),
+            dict(friction=np.nan),
+        ):
+            with self.assertRaises(ValueError):
+                law.limit_apex(cap, **dict(parameters, **kwargs))
+
     def test_reference_repeatability_and_force_limits(self):
         self.assertEqual(compare(self.base, experiment())["status"], "Passed")
         self.assertEqual(self.base["status"], "Passed")

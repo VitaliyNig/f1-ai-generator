@@ -156,6 +156,13 @@ def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficienc
     v_ap = qss_apex_speeds(car_profile, m, grip_scale if nodes is None else nodes,
                            force_k, normal_curvature, cos_att, bank_support, wb, q_aero * cl_arr)
 
+    if lateral_model is not None:
+        v_ap = lateral_model.limit_apex(
+            v_ap, normal_static=m * GRAVITY * cos_att, normal_gain=m * normal_curvature + q_aero * cl_arr,
+            lateral_static=m * GRAVITY * bank_support, lateral_gain=m * force_k,
+            friction=mu_lat0 * wb * (grip_scale if nodes is None else nodes), exponent=k_load,
+            reference_load=FZ_REF_N, minimum_load=fz_min, weight=m * GRAVITY)
+
     if speed_cap_mps is not None:
         v_ap = np.minimum(v_ap, np.broadcast_to(np.asarray(speed_cap_mps, dtype=float), (n,)))
     if not closed:

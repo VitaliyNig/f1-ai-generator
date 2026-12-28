@@ -132,6 +132,8 @@ def analytical(scene, law, speeds):
         x = numerator / (projection - gain)
         expected = math.sqrt(x + (gain / projection) ** 5 * (42.0**2 - x))
         physical = math.sqrt(numerator / (math.cos(angle) - gain))
+        if law.key == "bounded/1":
+            expected = min(expected, physical)
         tol = 64 * EPS * max(expected, physical)
     elif r.family in ("acceleration", "braking"):
         s = scene.grid["stations_m"]
