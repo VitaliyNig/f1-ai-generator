@@ -1,23 +1,47 @@
 """Entry point for the Windows preview."""
+
 import sys
 
 if __name__ == "__main__":
     # Keep optional external solver modules unchanged on read-only deployments.
     sys.dont_write_bytecode = True
+    if sys.argv[1:] == ["--check-gui"]:
+        from gui_smoke import check
+
+        check()
+        raise SystemExit(0)
     if sys.argv[1:] == ["--check-solver"]:
         import json
         import casadi as solver
 
         x = solver.SX.sym("x")
-        nlp = solver.nlpsol("check", "ipopt", {"x": x, "f": (x - 2) ** 2},
-                             {"print_time": False, "ipopt.print_level": 0, "ipopt.sb": "yes"})
+        nlp = solver.nlpsol(
+            "check",
+            "ipopt",
+            {"x": x, "f": (x - 2) ** 2},
+            {"print_time": False, "ipopt.print_level": 0, "ipopt.sb": "yes"},
+        )
         result = float(nlp(x0=0)["x"])
         if not nlp.stats()["success"] or abs(result - 2) > 1e-8:
             raise SystemExit("IPOPT failed the preview startup check")
-        print(json.dumps({"casadi": solver.__version__, "ipopt_status": nlp.stats()["return_status"],
-                          "minimum_at": result}))
+        print(
+            json.dumps(
+                {"casadi": solver.__version__, "ipopt_status": nlp.stats()["return_status"], "minimum_at": result}
+            )
+        )
         raise SystemExit(0)
     if len(sys.argv) == 1 or sys.argv[1:] == ["gui"]:
+        # A double-click has a private console, a terminal invocation does not.
+        if sys.platform == "win32" and getattr(sys, "frozen", False):
+            import ctypes
+
+            processes = (ctypes.c_ulong * 2)()
+            kernel = ctypes.windll.kernel32
+            kernel.GetConsoleWindow.restype = ctypes.c_void_p
+            if kernel.GetConsoleProcessList(processes, 2) == 1:
+                window = kernel.GetConsoleWindow()
+                if window:
+                    ctypes.windll.user32.ShowWindow(ctypes.c_void_p(window), 0)
         from f1_ai.gui import main
     else:
         from f1_ai.cli import main

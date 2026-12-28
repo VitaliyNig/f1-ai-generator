@@ -3,5 +3,5 @@
 1. Extend the offline export checks to independently verified race behavior, sports boundaries, garage interactions, surface contact and additional input layouts. Track each format and physics claim separately.
 2. Run an independent Windows test on a licensed compatible track. A tester may supply V8 Ring locally. Record actual issues, solver outcomes and telemetry. No external result has been received.
 3. Add held-out full-track runs and separately protected benchmark execution, certify distribution rights and enable branch protection. Ship signed builds only after acceptance.
-4. Expand the preview UI to compare runs, native trajectories and strategy traces. Keep experimentation separate from production behavior.
+4. Collect independent usability results for the new desktop viewer, native clock comparison, measured line review and strategy plots. Keep experimental results separate from export.
 5. For each new game perform a fresh format, physics, telemetry, build and licensing review before attempting support.

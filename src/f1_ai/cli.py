@@ -10,6 +10,7 @@ import time
 
 from . import __version__, API_VERSION, CORE_VERSION
 from .api import adapter
+from .catalog import GAMES
 from .files import preflight
 from .jobs import Cancelled, JobLog, diagnostic, write_report
 
@@ -62,9 +63,9 @@ def execute(args, *, progress=None):
         return benchmarks.compare(load(args.before), load(args.after))
     if op == "telemetry":
         return benchmarks.telemetry(args.csv, load(args.report), args.car)
-    game = adapter(getattr(args, "game_id", "f1_25"))
     if op == "games":
-        return dict(games=[dict(game=game.game, adapter=game.version, status="experimental")])
+        return dict(games=list(GAMES.values()))
+    game = adapter(args.game_id)
     if op == "trajectory":
         from .games.f1_25.trajectory import trajectory
 
@@ -198,11 +199,12 @@ def parser(parser_class=argparse.ArgumentParser):
             "strategy",
             "export",
         ):
-            command.add_argument("--game-id", choices=("f1_25",), default="f1_25")
+            command.add_argument("--game-id", choices=tuple(GAMES), default=next(iter(GAMES)))
         if name in ("inspect", "validate", "generate", "strategy", "export"):
             command.add_argument("--plot-data", action="store_true", help="Include local route and VP plot data")
         return command
 
+    commands.add_parser("gui", help="Open the desktop workspace")
     add("games")
     add("benchmark")
     add("detect").add_argument("game", type=Path)
@@ -333,6 +335,11 @@ def main(argv=None):
     except UsageError as exc:
         print(json.dumps(dict(status="Failed", error_type="UsageError", error=str(exc)[:300])), file=sys.stderr)
         return 2
+    if args.command == "gui":
+        from .gui import main as gui_main
+
+        gui_main()
+        return 0
     log = JobLog(stream=sys.stderr if args.progress else None, signal=args.cancel_file)
     meta = dict(
         generator=__version__, revision=revision(), core=CORE_VERSION, api=API_VERSION, operation=args.command

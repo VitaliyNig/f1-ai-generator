@@ -16,12 +16,15 @@ The Windows folder is a local, unsigned PyInstaller build. It works offline with
 
 ```powershell
 .\f1-ai\f1-ai.exe --version
+.\f1-ai\f1-ai.exe --check-gui
 .\f1-ai\f1-ai.exe games
 .\f1-ai\f1-ai.exe benchmark --out synthetic.json --human
 .\f1-ai\f1-ai.exe inspect $track
 .\f1-ai\f1-ai.exe detect $game
 .\f1-ai\f1-ai.exe export $track --game $game --verify-only --out review.json --human
 ```
+
+The `--check-gui` command opens a hidden Tk workspace and runs a synthetic benchmark in a child copy of the bundled CLI. It needs no game. The build script checks this on a Windows-only executable search path. See the [desktop guide](DESKTOP.md) for user workflows and controls.
 
 The Python wheel in the parent folder supports an independent installation. It contains source modules and the project license. Install it with Python 3.14 using `pip install` and the desired wheel filename. Install the optional `ocp` extra for IPOPT. For offline installation, supply a local wheel directory with compatible dependencies using `--no-index --find-links`. Keep previously tested builds in separate folders or environments. Switch back by selecting an earlier executable or its exact wheel in a separate environment. There is no stable release yet.
 

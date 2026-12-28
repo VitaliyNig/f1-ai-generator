@@ -4,7 +4,9 @@ Compute three-dimensional speed profiles on an existing Swofty racing line, insp
 
 ## Quick start on Windows
 
-Use 64-bit Python 3.14 with Tk and a local checkout. In PowerShell, from the repository root, run
+For an existing local Windows preview, verify the checksums in [Distribution](docs/DISTRIBUTION.md) and open `f1-ai.exe`. The [desktop guide](docs/DESKTOP.md) covers the offline workflow, plot controls and safe export. No Python installation is needed for this folder.
+
+To run from source, use 64-bit Python 3.14 with Tk and a local checkout. In PowerShell, from the repository root, run
 
 ```powershell
 py -3.14 -m venv .venv
