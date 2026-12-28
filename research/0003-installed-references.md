@@ -116,3 +116,13 @@ station count and the original row identities, and retain its counts, hashes
 and safety checks only. Keep failures out of transfer training. Preserve
 the same rules for all layouts and all teams. The normal package path must
 still reject missing or extra markers and incompatible widths.
+
+## Wear endpoint addendum, before the full cohort
+
+The complete installed strategy validation identified two native wear curves
+whose final progress and ending wear pair is repeated exactly. Record these as
+input failures. For diagnostic continuation only, collapse identical repeated
+terminal pairs at progress 1 in an in-memory copy, validate the entire decoded
+table again and record both digests. Never infer a different value, fix a
+decreasing interval or remove an interior duplicate. Preserve the package
+validation rules. Keep failed cells and their metrics visible separately.
