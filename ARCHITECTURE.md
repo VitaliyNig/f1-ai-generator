@@ -32,6 +32,10 @@ The grid kernel expects stations_m starting at zero, length_m including the clos
 
 Package, API, core, adapter, game version, build SHA, resource family, championship set, calibration and model are separate. A missing telemetry protocol means no native protocol support. GameBuild.cache_key includes these fields, configuration and source hashes. Reports store keys, no cross-run disk cache is enabled here. Host applications must pin reviewed commits, verify content, and invalidate dependent outputs on changes.
 
+## Native output
+
+`games.f1_25.native` prepares one set of measured inputs. `Job.solve` produces brakes, VP and optional strategy fragments. `export_plan` validates per-car ownership and gathers permitted replacements. The Swofty integration controls the ZIP, fuel document merge and publication. See [export and integrity checks](docs/EXPORT.md). The normalized kernel has no knowledge of ERPs or ZIPs.
+
 ## Extending the system
 
 For a research vehicle, implement the force and power methods shown in benchmarks.ReferenceVehicle and pass it explicitly to simulate. Record its ID, units, inputs, domain, assumptions, validation and compatibility. Use separate configuration for experimental solvers. Stable promotion requires a second review.

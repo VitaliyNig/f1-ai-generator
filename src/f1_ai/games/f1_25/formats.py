@@ -133,11 +133,8 @@ def _decompress_fragment(payload: bytes, uncompressed_size: int, comp: int) -> b
     raise ValueError("Unsupported ERP compression")
 
 
-def read_erp_selected(source, predicate) -> dict[str, dict]:
-    """Stream selected ERP v3 resources without unpacking unrelated geometry/textures."""
-    if isinstance(source, (str, Path)):
-        with Path(source).open('rb') as stream:
-            return read_erp_selected(stream, predicate)
+def directory(source):
+    """Read the fixed header and bounded, variable-length ERP directory."""
     head = source.read(0x30)
     if len(head) != 0x30 or head[:4] != b'ERPK':
         raise ValueError("Invalid ERP magic")
@@ -147,45 +144,78 @@ def read_erp_selected(source, predicate) -> dict[str, dict]:
     data_off, = struct.unpack_from('<Q', head, 0x20)
     idx_len = data_off - 0x30
     if not 8 <= idx_len <= 64 << 20:
-        raise ValueError('ERP index outside limits')
+        raise ValueError("ERP index outside limits")
     idx = source.read(idx_len)
     if len(idx) != idx_len:
         raise ValueError("Truncated ERP index")
-    pos = 8
-    count, = struct.unpack_from('<I', idx, 0)
-    if count > 300_000:
-        raise ValueError('Too many ERP entries')
+    return head, idx
+
+
+def records(idx, *, editing=False):
+    """Yield one entry at a time. Retain offsets for in-place directory fixups."""
+    count, fragments = struct.unpack_from("<II", idx)
+    if count > 300_000 or (editing and fragments > 500_000):
+        raise ValueError("Too many ERP entries")
     names = set()
+    pos = 8
+    seen = 0
+    cursor = 0
+    for _ in range(count):
+        if pos+6 > len(idx):
+            raise ValueError("Missing ERP entry")
+        size, nl = struct.unpack_from("<IH", idx, pos)
+        end = pos+4+size
+        pos += 6
+        if not nl or pos+nl+21 > len(idx):
+            raise ValueError("Truncated ERP name")
+        name = idx[pos:pos+nl]
+        rid = name.rstrip(b"\0").decode("utf-8")
+        pos += nl
+        tag = idx[pos:pos+16]
+        kind = tag.split(b"\0", 1)[0].decode("ascii")
+        pos += 20
+        n = idx[pos]
+        pos += 1
+        if not kind or not rid or "\0" in rid or rid in names:
+            raise ValueError("Duplicate or invalid ERP identity")
+        names.add(rid)
+        if pos+33*n+16 > len(idx):
+            raise ValueError("Truncated ERP fragment directory")
+        if editing and (end != pos+33*n+16 or not name.endswith(b"\0") or not n
+                        or tag != kind.encode("ascii").ljust(16, b"\0")):
+            raise ValueError("Unsupported ERP entry layout for export")
+        frags = []
+        for fi in range(n):
+            fname, off, raw_size, flags, comp, packed = struct.unpack_from("<4sQQIBQ", idx, pos)
+            if editing and (off != cursor or not packed):
+                raise ValueError("Expected contiguous ERP payloads in directory order")
+            frags.append(dict(index=fi, name=fname.rstrip(b"\0").decode("ascii"),
+                              offset=off, size=raw_size, flags=flags, comp=comp, packed=packed, pos=pos))
+            cursor += packed
+            seen += 1
+            pos += 33
+        yield dict(id=rid, type=kind, md5=idx[pos:pos+16].hex(), fragments=frags, checksum_at=pos)
+        pos += 16
+    if pos != len(idx) or (editing and seen != fragments):
+        raise ValueError("ERP index size or fragment count mismatch")
+
+
+def read_erp_selected(source, predicate) -> dict[str, dict]:
+    """Stream selected ERP v3 resources without unpacking unrelated geometry/textures."""
+    if isinstance(source, (str, Path)):
+        with Path(source).open("rb") as stream:
+            return read_erp_selected(stream, predicate)
+    head, idx = directory(source)
+    data_off = len(head)+len(idx)
     budget = 256 << 20
     wanted = []
-    for _ in range(count):
-        pos += 4
-        nl, = struct.unpack_from('<H', idx, pos)
-        pos += 2
-        rid = idx[pos:pos + nl].rstrip(b'\0').decode('utf-8', 'strict')
-        pos += nl
-        rtype = idx[pos:pos + 16].split(b'\0', 1)[0].decode('ascii', 'strict')
-        pos += 16 + 4
-        frag_count = idx[pos]
-        pos += 1
-        frags = []
-        for fi in range(frag_count):
-            fname = idx[pos:pos + 4].rstrip(b'\0').decode('ascii', 'strict')
-            off, size, flags, comp, packed = struct.unpack_from('<QQIBQ', idx, pos + 4)
-            pos += 33
-            frags.append(dict(index=fi, name=fname, offset=off, size=size, flags=flags, comp=comp, packed=packed))
-        md5_expected = idx[pos:pos + 16].hex()
-        pos += 16
-        if rid in names or not rid:
-            raise ValueError('Duplicate or empty resource identifier')
-        names.add(rid)
-        if predicate(rid, rtype):
-            budget -= sum(max(f['size'], f['packed']) for f in frags)
-            if budget < 0 or any(max(f['size'], f['packed']) > 128 << 20 for f in frags):
-                raise ValueError('ERP resource budget exceeded')
-            wanted.append(dict(id=rid, type=rtype, md5=md5_expected, fragments=frags))
-    if pos != len(idx):
-        raise ValueError("ERP index size mismatch")
+    for item in records(idx):
+        if predicate(item["id"], item["type"]):
+            frags = item["fragments"]
+            budget -= sum(max(f["size"], f["packed"]) for f in frags)
+            if budget < 0 or not frags or any(max(f["size"], f["packed"]) > 128 << 20 for f in frags):
+                raise ValueError("ERP resource budget exceeded or empty resource")
+            wanted.append(item)
     if not wanted:
         return {}
 

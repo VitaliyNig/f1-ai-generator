@@ -44,6 +44,8 @@ The last file is an intermediate plan. Review the report before use. The generat
 
 `report.json` includes the database distance, per-lap fuel, energy extrema, wear groups, suspension diagnostics, curve units and row selections. A displayed curve represents the indicated native row. It is not a prediction of which mode the game will choose. File equivalence and model accuracy are separate questions. Confirm race length, starting fuel, tyre life and energy behavior in controlled runtime tests before using the results competitively.
 
+For a verified standalone ZIP or an in-memory dry run, see [Exporting a Swofty track](EXPORT.md).
+
 Commands emit JSON by default. Exit 0 means the requested calculation completed, 1 means a failed check, 2 means invalid input or another error. The GUI invokes the CLI in a child process. Cancel stops that process. Orange means decreasing speed. Logged braking intervals use the more restrictive acceleration threshold in the report.
 
 If the setup changes, repeat detect and re-run analysis. A diagnostic ZIP contains only version, operation, timing, error type, build and aggregate solver information. A full JSON report contains local geometry and performance data. Do not upload it without clearance.

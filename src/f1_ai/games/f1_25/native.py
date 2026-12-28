@@ -101,7 +101,13 @@ def check_vp(raw, source, pit_points, limiter, cap):
                 rows_per_block=len(times), samples=[len(r[2][0][1]) for r in blocks])
 
 
-def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=None):
+def _source_ids(ids, added_ids):
+    if not added_ids <= ids.intersection(range(900, 910)):
+        raise ValueError("Only additional pit entry brake IDs can be absent from an input template")
+    return ids - added_ids
+
+
+def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=None, added_ids=frozenset()):
     """Return checked byte fragments and a compact report without mutating input data."""
     ais, lines, points, limiter = geometry
     brake_data = inputs["AIBrakeSettings"]["data"]
@@ -123,7 +129,7 @@ def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=Non
         raise ValueError("Unsupported native VP axes")
     schema = parse_bxml(brake_data[0])
     ids = {k for k, _ in lines}
-    check_brakes(schema, ids)
+    check_brakes(schema, _source_ids(ids, added_ids))
     shared = dict(downforce_level=wing, barometric_pressure=pressure, pit_speed_limit_mps=cap)
     control = dict(options or {})
     aiac = control.pop("aiac_source", None)
@@ -153,13 +159,13 @@ def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=Non
                        approach_stations=report["approach_stations"], vp_turns=report["loaded_turns"])
 
 
-def safety_brakes(inputs, car, geometry, grids, *, cap, wing, pressure, options):
+def safety_brakes(inputs, car, geometry, grids, *, cap, wing, pressure, options, added_ids=frozenset()):
     """Match the editor's approximate, brake-only safety-car contract explicitly."""
     ais, lines, _, _ = geometry
     template = inputs["AIBrakeSettings"]["data"]
     schema = parse_bxml(template[0])
     ids = {k for k, _ in lines}
-    check_brakes(schema, ids, safety_car=True)
+    check_brakes(schema, _source_ids(ids, added_ids), safety_car=True)
     root, _ = model.synthesize_brakelinesettings(
         ais, lines, car, main_grid=grids[0], schema_root=schema, downforce_level=wing,
         barometric_pressure=pressure, pit_speed_limit_mps=cap, **options)
@@ -187,8 +193,9 @@ class Job:
     conditions: object
     report: dict
     strategy: object = None
+    added_ids: frozenset[int] = frozenset()
 
-    def solve(self, key):
+    def solve(self, key, *, include_strategy=True):
         data = self.inputs[key]
         car = self.cars[key]
         cap, controls, note = self.settings["pit_limit_mps"], {}, {}
@@ -197,9 +204,9 @@ class Job:
         solver = safety_brakes if car.package == SC else synthesize
         files, row = solver(data, car, self.geometry, self.grids, cap=cap,
                             wing=self.settings["wing"], pressure=self.settings["pressure"],
-                            options=controls)
+                            options=controls, added_ids=self.added_ids)
         row.update(note, vtf_sha256=self.sources.get(key))
-        if self.strategy is not None and car.package != SC:
+        if include_strategy and self.strategy is not None and car.package != SC:
             extra, row["strategy"] = self.strategy.solve(key, files["vp_times"])
             files.update(extra)
             for kind, (suffix, _, _) in TYPES.items():
@@ -210,12 +217,17 @@ class Job:
 
 
 def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=None,
-            pressure=None, mode="geometry", complete_roster=False, strategy=False):
+            pressure=None, mode="geometry", complete_roster=False, strategy=False,
+            for_export=False, repair_pit=False):
     """Bind the complete calculation to one package, build and set of hardware inputs."""
     start = time.perf_counter()
     if mode not in ("geometry", "measured"):
         raise ValueError("Unknown synthesis mode")
     measured = mode == "measured"
+    if for_export and not (measured and complete_roster and strategy and wing is None and pressure is None):
+        raise ValueError("Export requires the configured track setup and a full measured strategy")
+    if repair_pit and not for_export:
+        raise ValueError("Pit repairs require the export preflight")
     if strategy and not measured:
         raise ValueError("Strategy requires measured mode and matching native templates")
     if not measured:
@@ -258,6 +270,11 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
         return group in groups and (not team or car == team) and (group != SC or kind in SUFFIX)
 
     package = inspect(path, include=select, operations=measured)
+    preflight = None
+    if for_export:
+        from .layout_guards import validate
+        build.require("export")
+        preflight = validate(package, repair=repair_pit)
     code = package.manifest["track_code"]
     inputs = {}
     for rid, record in package.records.items():
@@ -295,7 +312,8 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
             cars[key] = model._synthetic_vtf_profile(*key.split("/"))
     if not inputs.keys() <= cars.keys():
         raise ValueError("No matching VTF for "+", ".join(sorted(inputs.keys()-cars.keys())))
-    warnings = ["Separate native fragments only. No package installation or race certification."]
+    warnings = (["Offline export only. No installation or race certification."] if for_export else
+                ["Separate native fragments only. No package installation or race certification."])
     conditions = None
     if measured:
         conditions = prepare_conditions(package, game, geometry, used, bound, wing=wing, pressure=pressure)
@@ -313,6 +331,9 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
     report = dict(package.summary(), build=asdict(build), settings=settings, vehicles={},
                   status="Passed", warnings=warnings,
                   timing_s=dict(inputs=parsed-start, fleet_and_grids=time.perf_counter()-parsed))
+    if preflight is not None:
+        settings["repair_pit"] = repair_pit
+        report.update(layout=preflight, export_supported=True)
     if conditions:
         report["conditions"] = conditions.report
     job = Job(package, build, inputs, geometry, grids, cars, sources, settings, conditions, report)
@@ -323,7 +344,11 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
 
 
 def generate(path, game, *, output=None, progress=None, **options):
-    job = prepare(path, game, **options)
+    return solve_all(prepare(path, game, **options), output=output, progress=progress)
+
+
+def solve_all(job, *, output=None, progress=None, collect=None):
+    """Use one calculation and one set of checks for fragments and package export."""
     ready = time.perf_counter()
     report = job.report
     with output_tree(output) as directory:
@@ -333,6 +358,8 @@ def generate(path, game, *, output=None, progress=None, **options):
             then = time.perf_counter()
             artifacts, row = job.solve(key)
             row.update(seconds=time.perf_counter()-then)
+            if collect is not None:
+                collect(key, artifacts, row)
             report["vehicles"][key] = row
             if directory is not None:
                 folder = directory / key

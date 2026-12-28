@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import stat
+import ntpath
 import struct
 import zipfile
 
@@ -21,10 +22,19 @@ def _unique(items):
     return result
 
 
+def _number(text):
+    import math
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("Nonfinite metadata value")
+    return value
+
+
 def _json(z, name):
     if z.getinfo(name).file_size > 2 << 20:
         raise ValueError("Oversized metadata")
-    obj = json.loads(z.read(name).decode("utf-8-sig"), object_pairs_hook=_unique)
+    obj = json.loads(z.read(name).decode("utf-8-sig"), object_pairs_hook=_unique,
+                     parse_float=_number, parse_constant=_number)
     if not isinstance(obj, dict):
         raise ValueError("Expected object metadata")
     return obj
@@ -55,23 +65,54 @@ def _check_archive(stream):
 
 
 def _members(z):
-    seen = set()
+    if len(z.infolist()) > 4096:
+        raise ValueError("Too many ZIP members")
+    seen, files, parents = set(), set(), set()
     total = 0
     for entry in z.infolist():
         name = entry.orig_filename
         parts = name.removesuffix("/").split("/")
+        if len(name) > 1024 or len(parts) > 64 or any(len(p) > 255 for p in parts):
+            raise ValueError("ZIP member path exceeds limits")
+        key = "/".join(parts).casefold()
+        ancestors = {"/".join(parts[:i]).casefold() for i in range(1,len(parts))}
         if ("\\" in name or ":" in name or "\x00" in name
-                or any(not part or part in (".", "..") or part[-1] in " ." for part in parts)
+                or any(not part or part in (".", "..") or ntpath.isreserved(part) for part in parts)
                 or stat.S_ISLNK(entry.external_attr >> 16) or entry.flag_bits & 1
                 or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                or name.casefold() in seen):
+                or key in seen or files & ancestors or (key in parents and not entry.is_dir())
+                or (entry.is_dir() and entry.file_size != 0)):
             raise ValueError("Unsafe, duplicate or unsupported ZIP member")
         total += entry.file_size
         if entry.file_size > 12 << 30 or total > 20 << 30 or entry.file_size > 500*max(entry.compress_size, 1):
             raise ValueError("ZIP expansion limit exceeded")
-        seen.add(name.casefold())
-    if not {"manifest.json", "swofty.json"} <= seen:
+        seen.add(key)
+        parents.update(ancestors)
+        if not entry.is_dir():
+            files.add(key)
+    if not {"manifest.json", "swofty.json"} <= set(z.namelist()):
         raise ValueError("Expected manifest.json and swofty.json")
+
+
+def documents(archive, actions, kind):
+    names = actions.get(kind, [])
+    if (not isinstance(names, list) or len(names) > 64
+            or any(not isinstance(n, str) or not n.endswith(".json") or n not in archive.namelist()
+                   or n in {"manifest.json", "swofty.json"} for n in names)
+            or len(set(names)) != len(names)):
+        raise ValueError(f"Invalid {kind} operation inventory")
+    if sum(archive.getinfo(name).file_size for name in names) > 16 << 20:
+        raise ValueError(f"{kind} documents exceed the metadata budget")
+    count = 0
+    for name in names:
+        doc = _json(archive, name)
+        rows = doc.get("ops")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError(f"Invalid {kind} operations")
+        count += len(rows)
+        if count > 100_000:
+            raise ValueError(f"{kind} operation limit exceeded")
+        yield name, doc
 
 
 @dataclass
@@ -108,18 +149,8 @@ def inspect(path, *, include=None, operations=False):
             inventory = Counter()
             edits = []
             if operations:
-                names = s.get("operations", {}).get("database", [])
-                if not isinstance(names, list) or len(names) > 64 or len(set(names)) != len(names):
-                    raise ValueError("Invalid database operation inventory")
-                for document in names:
-                    if not isinstance(document, str) or not document.endswith(".json") or document not in z.namelist():
-                        raise ValueError("Missing or unsupported database operation document")
-                    rows = _json(z, document).get("ops")
-                    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-                        raise ValueError("Invalid database operations")
-                    edits.extend(rows)
-                    if len(edits) > 100_000:
-                        raise ValueError("Database operation limit exceeded")
+                for _, document in documents(z, s.get("operations", {}), "database"):
+                    edits.extend(document["ops"])
 
             layout = ("AISplineData", "TrackSpace", "TM")
 

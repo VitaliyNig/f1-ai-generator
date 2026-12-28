@@ -707,8 +707,8 @@ def _radau_vehicle_problem(
     nhR_m, naR_m, naL_m, nhL_m = (np.copy(bound) for bound in mid_bounds)
 
     # Precompute constant spatial straight-zone indicator w_str(s) in [0, 1] strictly on genuine straights
-    # (|Omega_z| < 0.0011, smoothed over 20 m so 110-160 m medium straights like Sokol [3324] & Autopolis [2432]
-    # are covered while corners/chicanes stay w_str ~ 0 -> zero fast-corner slowdown & zero turn-in flicks!).
+    # Smooth the |Omega_z| < 0.0011 mask over 20 m to cover medium-length straights
+    # while keeping the penalty close to zero in chicanes and fast corners.
     ds_r = L / max(len(ribbon.Omega_z), 1)
     rad_s = max(2, int(round(20.0 / max(ds_r, 0.5))))
     g_s = np.arange(-rad_s, rad_s + 1, dtype=float)

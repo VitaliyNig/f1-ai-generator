@@ -52,6 +52,12 @@ def execute(args):
     game = adapter("f1_25")
     if op == "games":
         return dict(games=[dict(game=game.game, adapter=game.version, status="experimental")])
+    if op == "export":
+        from .swofty_export import export
+        if args.destination is not None and args.destination.suffix.lower() != ".zip":
+            raise ValueError("Choose a new ZIP output filename")
+        return export(args.package, args.game, args.destination, repair_pit=args.repair_pit,
+                      align_controllers=args.align_controllers, repair_zones=args.repair_zones)
     if op in ("generate", "strategy"):
         from .games.f1_25.native import generate
         return generate(args.package, args.game, classes=args.classes, team=args.team,
@@ -136,6 +142,15 @@ def parser():
             gen.add_argument("--strategy", action="store_true", help="Calculate fuel, tyres and ERS with measured VP")
         else:
             gen.set_defaults(strategy=True)
+    export = add("export")
+    export.add_argument("package", type=Path)
+    export.add_argument("--game", type=Path, required=True)
+    target = export.add_mutually_exclusive_group(required=True)
+    target.add_argument("--destination", type=Path, help="New ZIP filename")
+    target.add_argument("--verify-only", action="store_true", help="Build and verify in RAM without writing a package (2 GiB limit)")
+    export.add_argument("--repair-pit", action="store_true", help="Allow relinking an invalid junction and adding a missing yield zone")
+    export.add_argument("--repair-zones", action="store_true", help="Allow small Main boundary shifts and missing pit-entry brake markers, then recheck all VP rows")
+    export.add_argument("--align-controllers", action="store_true", help="Use matching controllers from the local game if needed")
     compare = add("compare")
     compare.add_argument("before", type=Path)
     compare.add_argument("after", type=Path)
@@ -148,7 +163,7 @@ def parser():
 
 def summary(data):
     small = {k: v for k, v in data.items() if k not in
-             ("fuel_plan", "vehicles", "profiles", "points_m", "stations_m", "original_m", "candidate_m")}
+             ("fuel_plan", "resource_changes", "vehicles", "profiles", "points_m", "stations_m", "original_m", "candidate_m")}
     if "profiles" in data:
         small["laps_s"] = {k: round(v["lap_s"], 4) for k, v in data["profiles"].items()}
     if "vehicles" in data:

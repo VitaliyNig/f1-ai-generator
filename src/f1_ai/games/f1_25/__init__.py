@@ -17,7 +17,7 @@ def sha(path):
 
 class F125:
     game = "f1_25"
-    version = "0.4.0"
+    version = "0.5.0"
 
     def detect(self, directory):
         root = Path(directory)
@@ -32,6 +32,8 @@ class F125:
             capabilities.extend(("vtf", "profiles", "braking", "native_brakes", "native_vp"))
             if (root/"game_package/gamedatabases/gamedatabases.2025.bin").is_file():
                 capabilities.extend(("measured", "trn", "native_pit_limits", "strategy"))
+                if set(CLASSES) == set(classes):
+                    capabilities.append("export")
         return GameBuild(self.game, "1.27" if known else "unknown", digest, self.version,
                          tuple(capabilities), classes if known else (), "ERP3/BXML",
                          "vp-1.27.1" if known else "none", "qss3d-1", "season-pack-1")

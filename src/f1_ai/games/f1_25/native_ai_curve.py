@@ -78,3 +78,23 @@ def sample(points,step=.2,counts=None,*,segments=None,with_curvature=True):
         second=evaluate(selected,parameter,2)
         curvature=abs(tangent[:,0]*second[:,2]-tangent[:,2]*second[:,0])/speed**3
     return dict(points=position,tangent=tangent,curvature=curvature,phase=index+1+parameter,segment=index+1,counts=counts)
+
+
+def coefficient_max_curvature(coeff):
+    """The same bound for an explicit native coefficient/corridor blend."""
+    from numpy.polynomial import polynomial as Poly
+    coeff=np.asarray(coeff,float)
+    if coeff.ndim!=3 or coeff.shape[1:]!=(4,3) or not len(coeff) or not np.isfinite(coeff).all():raise ValueError('Invalid native AI cubic coefficients')
+    result=[]
+    for i,c in enumerate(coeff):
+        dx=np.array([c[1,0],2*c[2,0],3*c[3,0]])*.5;dz=np.array([c[1,2],2*c[2,2],3*c[3,2]])*.5
+        ax,az=Poly.polyder(dx),Poly.polyder(dz)
+        cross=Poly.polysub(Poly.polymul(dx,az),Poly.polymul(dz,ax));speed=Poly.polyadd(Poly.polymul(dx,dx),Poly.polymul(dz,dz))
+        stationary=Poly.polysub(2*Poly.polymul(Poly.polyder(cross),speed),3*Poly.polymul(cross,Poly.polyder(speed)))
+        roots=Poly.polyroots(stationary)
+        at=np.r_[0.,1.,[r.real for r in roots if abs(r.imag)<1e-8 and 0<r.real<1]]
+        speed_roots=Poly.polyroots(Poly.polyder(speed));critical=np.r_[0.,1.,[r.real for r in speed_roots if abs(r.imag)<1e-8 and 0<r.real<1]]
+        if min(Poly.polyval(critical,speed))<1e-12:raise ValueError('Native AI cubic has no regular planar tangent')
+        values=abs(Poly.polyval(at,cross))/Poly.polyval(at,speed)**1.5;j=int(np.argmax(values))
+        result.append(dict(segment=i+1,parameter=float(at[j]),curvature=float(values[j])))
+    return max(result,key=lambda r:r['curvature'])

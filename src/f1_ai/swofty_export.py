@@ -1,0 +1,225 @@
+"""Local-only Swofty export. Never load native libraries or execute package actions."""
+
+from contextlib import contextmanager, nullcontext
+import io
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import zipfile
+
+from .swofty import _check_archive, _members, _json, documents as _documents
+from .games.f1_25 import ers_plan, erp_writer, export_plan, fuel_merge, native
+
+
+def _sha(stream):
+    stream.seek(0)
+    return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _bytes(document):
+    raw = (json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode()
+    if len(raw) > 2 << 20:
+        raise ValueError("Generated metadata exceeds the Swofty reader limit")
+    return raw
+
+
+def _metadata(archive, manifest):
+    header = _json(archive, "swofty.json")
+    if (
+        header.get("schema_version") != 1
+        or header.get("category") != "tracks"
+        or header["compat"]["game"] != "f1_25"
+        or _json(archive, "manifest.json") != manifest
+    ):
+        raise ValueError("Package identity changed")
+    if not isinstance(header["kind"], list) or not {"database", "erp"} <= set(header["kind"]):
+        raise ValueError("Export requires a track with database and ERP support")
+    actions = header["operations"]
+    assets = dict(_documents(archive, actions, "assets"))
+    tracks = [r for doc in assets.values() for r in doc["ops"] if r.get("op") == "track.add"]
+    if any(r.get("op") not in {"lang.set", "track.add"} for doc in assets.values() for r in doc["ops"]):
+        raise ValueError("Only a track addition and localized names may accompany an AI export")
+    if len([n for n in archive.namelist() if n.lower().endswith(".erp")]) != 1:
+        raise ValueError("Expected one declared track ERP")
+    if len(tracks) != 1 or tracks[0].get("source") != ".":
+        raise ValueError("Expected one track.add for the package root")
+    documents = dict(_documents(archive, actions, "database"))
+    if fuel_merge.DOCUMENT not in documents and any(
+        name.casefold() == fuel_merge.DOCUMENT for name in archive.namelist()
+    ):
+        raise ValueError("A dormant fuel document already exists")
+    if any(n in {"swofty.json", "manifest.json", manifest["erp"]} or n in assets for n in documents):
+        raise ValueError("Overlapping package operation roles")
+    return header, documents
+
+
+def _member(item):
+    info = zipfile.ZipInfo(item.filename, item.date_time)
+    info.compress_type = item.compress_type
+    info.external_attr = item.external_attr
+    info.internal_attr = item.internal_attr
+    info.create_system = item.create_system
+    info.comment = item.comment
+    info.file_size = item.file_size
+    return info
+
+
+def _copy(source, output):
+    signature = hashlib.sha256()
+    while data := source.read(1 << 20):
+        signature.update(data)
+        output.write(data)
+    return signature.digest()
+
+
+def _write(source, path, erp, edits, metadata):
+    signatures = {}
+    additions = set(metadata) - set(source.namelist())
+    if not additions <= {fuel_merge.DOCUMENT}:
+        raise ValueError("Attempt to create an unapproved package member")
+    with zipfile.ZipFile(path, "x", allowZip64=True) as out:
+        for item in source.infolist():
+            name = item.filename
+            info = _member(item)
+            if name in metadata:
+                out.writestr(info, _bytes(metadata[name]))
+                continue
+            with source.open(item) as orig, out.open(info, "w", force_zip64=item.file_size >= 1 << 30) as target:
+                if name == erp:
+                    erp_writer.write(orig, target, edits)
+                else:
+                    signatures[name] = _copy(orig, target)
+        for name in sorted(additions):
+            out.writestr(zipfile.ZipInfo(name), _bytes(metadata[name]))
+    return signatures
+
+
+class _Preview(io.BytesIO):
+    """Bound the optional all-in-memory verification before growing the buffer."""
+
+    limit = 2 << 30
+
+    def write(self, data):
+        if self.tell() + len(data) > self.limit:
+            raise ValueError("The verification ZIP exceeds 2 GiB. Choose a new destination file.")
+        return super().write(data)
+
+
+def _verify(source, path, erp, edits, metadata, signatures):
+    with nullcontext(path) if isinstance(path, _Preview) else path.open("rb") as stream:
+        _check_archive(stream)
+        with zipfile.ZipFile(stream) as output:
+            _members(output)
+            names = source.namelist()
+            if output.namelist() != names + sorted(set(metadata) - set(names)):
+                raise ValueError("ZIP inventory or order changed")
+            for name, signature in signatures.items():
+                with output.open(name) as member:
+                    if hashlib.file_digest(member, "sha256").digest() != signature:
+                        raise ValueError("An unrelated ZIP member changed")
+            for name, doc in metadata.items():
+                if output.read(name) != _bytes(doc) or _json(output, name) != doc:
+                    raise ValueError("Package metadata readback mismatch")
+            _metadata(output, metadata.get("manifest.json", _json(source, "manifest.json")))
+            with source.open(erp) as original, output.open(erp) as candidate:
+                result = erp_writer.verify(original, candidate, edits)
+        result["sha256"] = _sha(stream)
+        result["size_bytes"] = stream.seek(0, 2)
+    result.update(
+        unchanged_members=len(signatures), metadata=sorted(metadata), source_unchanged=True, runtime_verified=False
+    )
+    return result
+
+
+@contextmanager
+def _new_output(path):
+    """Publish a verified file exclusively. A competing writer always wins."""
+    path = Path(path).absolute()
+    if path.exists() or path.is_symlink() or not path.parent.is_dir():
+        raise FileExistsError("Choose a new file in an existing output directory")
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".f1-ai-export-") as working:
+        pending = Path(working) / "candidate.tmp"
+        yield pending
+        if os.name == "nt":
+            # MoveFile on Windows is atomic and refuses an existing destination.
+            pending.rename(path)
+        else:
+            os.link(pending, path)
+
+
+def export(
+    path, game, destination, *, repair_pit=False, align_controllers=False, repair_zones=False, progress=None
+):
+    """Compute and verify a new package. Pass None for a bounded, in-memory verification only."""
+    path = Path(path)
+    if destination is None:
+        if path.stat().st_size > _Preview.limit:
+            raise ValueError("In-memory verification supports inputs up to 2 GiB. Choose a new destination file.")
+        target = _Preview()
+    else:
+        dest = Path(destination)
+        if dest.suffix.lower() != ".zip":
+            raise ValueError("Choose a ZIP filename")
+        if path.resolve() == dest.resolve() or dest.exists() or dest.is_symlink() or not dest.parent.is_dir():
+            raise FileExistsError("The destination must be a new file")
+        target = _new_output(dest)
+    started = time.perf_counter()
+    job = native.prepare(
+        path, game, mode="measured", strategy=True, complete_roster=True, for_export=True, repair_pit=repair_pit
+    )
+    plan = export_plan.Edits(job)
+    manifest = job.package.manifest
+    erp = manifest["erp"]
+    with path.open("rb") as stream, target as pending:
+        if _sha(stream) != job.package.input_sha256:
+            raise ValueError("Source package changed before export")
+        _check_archive(stream)
+        with zipfile.ZipFile(stream) as archive:
+            _members(archive)
+            header, documents = _metadata(archive, manifest)
+            with archive.open(erp) as member:
+                plan.controllers(member, game, align_controllers)
+            settings = ers_plan.bind(job, game)
+            report = plan.solve(repair_zones, progress)
+            details = plan.finish()
+            metadata, fuel = fuel_merge.merge(manifest, header, documents, report["fuel_plan"])
+            report["race_distance"] = fuel_merge.donor_distance(
+                manifest, job.conditions.database, report["fuel_plan"]
+            )
+            if any(row["review"] for row in report["race_distance"]["datasets"]):
+                report["warnings"].append(
+                    "Review tyre wear scales and pit spline settings in game. "
+                    "Donor lap count is missing or differs by more than 15%. These settings are preserved."
+                )
+            if report["ers_plan"]["generated"]:
+                metadata.setdefault("manifest.json", dict(manifest))["ers"] = settings
+                report["warnings"].append(
+                    "Missing track ERS settings derived from a first VP pass. Verify in game."
+                )
+            report["timing_s"]["preparation_and_solve"] = time.perf_counter() - started
+            if progress:
+                progress(len(job.inputs), len(job.inputs), "Writing verified changes")
+            then = time.perf_counter()
+            signatures = _write(archive, pending, erp, plan.resources, metadata)
+            report["timing_s"]["write"] = time.perf_counter() - then
+            if progress:
+                progress(len(job.inputs), len(job.inputs), "Checking output and original")
+            then = time.perf_counter()
+            details.update(_verify(archive, pending, erp, plan.resources, metadata, signatures), fuel=fuel)
+        if _sha(stream) != job.package.input_sha256 or not os.path.samestat(os.fstat(stream.fileno()), path.stat()):
+            raise ValueError("Original package changed during export")
+        report["timing_s"]["verify"] = time.perf_counter() - then
+        details.update(verification_only=destination is None)
+        report.update(export=details, status="Passed")
+        report["warnings"].append(
+            "Existing embedded native modules are preserved as inert bytes. Review before installing."
+        )
+        if plan.aligned:
+            report["warnings"].append(
+                "Uses matching controller data from the local installation. Keep this copy private."
+            )
+        json.dumps(report, allow_nan=False)
+    return report

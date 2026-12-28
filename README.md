@@ -1,6 +1,6 @@
 # F1 AI Generator
 
-Compute three-dimensional speed profiles on an existing Swofty racing line, inspect game resources, and test vehicle models against repeatable scenarios. The offline preview also writes checked, per-team brake settings, VP clocks and strategy tables to a new folder. It leaves the source package and game installation untouched.
+Compute three-dimensional speed profiles on an existing Swofty racing line, inspect game resources, and test vehicle models against repeatable scenarios. The offline preview writes per-team brake settings, VP clocks and strategy tables to a new folder or a separate verified track ZIP. It leaves the source package and game installation untouched.
 
 ## Quick start on Windows
 
@@ -29,6 +29,7 @@ $track = ".\track.zip"
 & $python -m f1_ai optimize $track --out candidate.json --human
 & $python -m f1_ai generate $track --game $game --mode measured --directory .\results --human
 & $python -m f1_ai strategy $track --game $game --complete-roster --directory .\fleet --human
+& $python -m f1_ai export $track --game $game --verify-only --human
 ```
 
 Use new output filenames. Keep full reports local. For a support request use `--diagnostics check.zip` and inspect the contents before sharing. Nothing is sent automatically.
@@ -37,7 +38,8 @@ Use new output filenames. Keep full reports local. For a support request use `--
 | --- | --- |
 | F1 25 Steam 1.27, executable SHA-256 `46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389` | ERP v3, BXML and VP input, F1 2025, F1 2026 and F2 2025 handling, QSS, pit and qualifying ERS analysis, native fragment generation, measured TRN, granular fuel, tyres and ERS |
 | Other executable or missing handling assets | Package inspection only. Vehicle analysis fails closed |
-| Packaged export, TRN certification, in-game validation, future games | Unavailable |
+| [Offline export](docs/EXPORT.md) | Experimental for supported full-roster packages with an existing line and measured surface |
+| Full TRN certification, in-game validation, future games | Unavailable |
 
 [User guide](docs/USAGE.md) · [API and architecture](ARCHITECTURE.md) · [Models](docs/MODELS.md) · [Benchmarks](BENCHMARKS.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
 

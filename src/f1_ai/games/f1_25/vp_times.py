@@ -154,3 +154,11 @@ def check_pit_intervals(times, intervals, cap_mps):
     if not np.all(speed <= allowed * (1 + 1e-12)):
         raise ValueError('Serialized PIT VP exceeds the physical track cap after bias correction')
     return speed, allowed
+
+
+def speeds(T):
+    """T (E, n) elapsed times -> speed on each 5 m segment (E, n-1); some profiles alternate sample to sample"""
+    dt = np.diff(T, axis=1)
+    dt = np.concatenate([dt[:, :1], dt, dt[:, -1:]], 1)
+    dt = (dt[:, :-2] + dt[:, 1:-1] + dt[:, 2:]) / 3
+    return STEP / np.maximum(dt, 1e-4)
