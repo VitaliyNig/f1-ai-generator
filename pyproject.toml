@@ -5,6 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "f1-ai-generator"
 version = "0.1.0a1"
+license = "MIT"
 requires-python = ">=3.14"
 description = "Racing line research and 3D speed profiles"
 dependencies = ["numpy>=2.3,<3", "scipy>=1.16,<2"]
