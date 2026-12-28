@@ -49,6 +49,23 @@ jobs:
           test "$(git -C controls rev-parse HEAD)" = "$CONTROLS"
           python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r controls/.github/ci.lock
           python -m pip check
+      - name: Select a common numerical CPU target
+        run: |
+          echo "NPY_DISABLE_CPU_FEATURES=$(python -I -c 'from numpy._core import _multiarray_umath as n; print(",".join(n.__cpu_dispatch__))')" >> "$GITHUB_ENV"
+          echo "OPENBLAS_CORETYPE=Nehalem" >> "$GITHUB_ENV"
+          echo "GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-AVX512F,-FMA,-FMA4,-AVX" >> "$GITHUB_ENV"
+      - name: Verify native math dispatch
+        run: |
+          python -I - <<'PY'
+          import numpy as np
+          from numpy._core import _multiarray_umath as n
+          for name in ("sin", "cos"):
+              target = n.__cpu_targets_info__[name]["dd"]["current"]
+              print(name, target)
+              if not target.lower().startswith("baseline"):
+                  raise RuntimeError("Unable to select common CPU target")
+          print("NumPy", np.__version__, "baseline", n.__cpu_baseline__)
+          PY
       - name: Static, contract and integration tests
         run: |
           ruff check candidate/src candidate/tests candidate/tools --select F821,F822,F823,E9,F63
@@ -101,6 +118,25 @@ jobs:
           test "$(git -C physics rev-parse HEAD)" = "$PHYSICS_REFERENCE"
           python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r controls/.github/ci.lock
           python -m pip check
+      - name: Select a common numerical CPU target
+        run: |
+          echo "NPY_DISABLE_CPU_FEATURES=$(python -I -c 'from numpy._core import _multiarray_umath as n; print(",".join(n.__cpu_dispatch__))')" >> "$GITHUB_ENV"
+          echo "OPENBLAS_CORETYPE=Nehalem" >> "$GITHUB_ENV"
+          echo "GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-AVX512F,-FMA,-FMA4,-AVX" >> "$GITHUB_ENV"
+      - name: Verify native math dispatch
+        run: |
+          python -I - <<'PY'
+          import numpy as np
+          from numpy._core import _multiarray_umath as n
+          for name in ("sin", "cos"):
+              target = n.__cpu_targets_info__[name]["dd"]["current"]
+              print(name, target)
+              if not target.lower().startswith("baseline"):
+                  raise RuntimeError("Unable to select common CPU target")
+          print("NumPy", np.__version__, "baseline", n.__cpu_baseline__)
+          PY
+      - name: Measure reference reports
+        run: |
           mkdir evidence
           PYTHONPATH=baseline/src python -m f1_ai benchmark --human --out evidence/classic-before.json
           for name in reference projected bounded; do
