@@ -100,3 +100,19 @@ or call that panel a structural pass. When the measured panel is incomplete
 report descriptive folds with the number of eligible families and flag incomplete
 transfer. Hard failures and unsupported cells stay in the report. Do not patch
 the collision, substitute heights, move the route or relax any guard.
+
+## Input identity addendum, after the three-layout smoke run
+
+A smoke run on Monza, Melbourne and Zandvoort Reverse and a header census found
+21 mismatches in the input population. Eleven templates carry an additional
+unaddressed brake marker on a reverse layout. Ten lack one resolved brake
+marker and use a main row width incompatible with both supported station axes.
+Both are input compatibility failures, including when a diagnostic reconstruction
+succeeds. The in-memory diagnostic may construct the target brake roster from
+the current layout and retain the original table's row metadata, only scoring
+common marker IDs. Compare no profiles or strategies across mismatched main
+axes. In that case compute a separate reconstruction with the full physical
+station count and the original row identities, and retain its counts, hashes
+and safety checks only. Keep failures out of transfer training. Preserve
+the same rules for all layouts and all teams. The normal package path must
+still reject missing or extra markers and incompatible widths.
