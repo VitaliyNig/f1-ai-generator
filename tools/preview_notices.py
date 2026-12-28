@@ -32,11 +32,35 @@ def check_record(entry, path):
     return digest.hexdigest()
 
 
+def shared_runtime(runtime):
+    """Match the same Windows C++ runtime in both wheels by path and by RECORD."""
+    owners = {key: checked_package(key)[1] for key in ("numpy", "embreex")}
+    common = {}
+    for key, entry in owners["embreex"].items():
+        if not key.startswith("embreex.libs/msvcp140-") or not key.endswith(".dll"):
+            continue
+        provider = "numpy.libs/" + entry.name
+        if provider not in owners["numpy"]:
+            continue
+        path = runtime / provider
+        first = check_record(owners["numpy"][provider], path)
+        second = check_record(entry, path)
+        if first != second:
+            raise ValueError(f"Different shared runtime {entry.name}")
+        common[key] = dict(provider=provider, sha256=first)
+    return common
+
+
 def stage(source, bundle):
     # Installer logs and entry point tables describe the build environment.
     # Preserve the packaged metadata and all license files byte for byte.
     runtime = source / "_internal"
     duplicates = set()
+    shared = shared_runtime(runtime)
+    for relative, link in shared.items():
+        copy = runtime / relative
+        if not copy.is_file() or copy.read_bytes() != (runtime / link["provider"]).read_bytes():
+            raise ValueError(f"Conflicting shared runtime {relative}")
     # With wheels on a supplementary import path PyInstaller may also put
     # copies at the root. Keep the verified version in its wheel location.
     for package in ("numpy", "scipy", "embreex"):
@@ -50,6 +74,8 @@ def stage(source, bundle):
     def omit(directory, names):
         if Path(directory) == runtime:
             return duplicates
+        if Path(directory) == runtime / "embreex.libs":
+            return {Path(key).name for key in shared}
         if Path(directory).name.endswith(".dist-info"):
             return set(names) - {"METADATA", "WHEEL", "licenses", "LICENSE.txt"}
         return set()
@@ -127,7 +153,8 @@ def audit(bundle):
                 inventory["metadata"][key] = check_record(packages[owner][1].get(key), file)
     native = packages["embreex"][1]
     expected = {key for key in native if key.lower().endswith((".dll", ".pyd"))}
-    if not expected or any(not (runtime / key).is_file() for key in expected):
+    inventory["shared_runtime"] = shared_runtime(runtime)
+    if not expected or any(not (runtime / key).is_file() for key in expected - inventory["shared_runtime"].keys()):
         raise ValueError("Missing a native embreex component")
 
     names = set()
