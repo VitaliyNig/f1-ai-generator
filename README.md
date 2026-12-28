@@ -1,7 +1,42 @@
 # F1 AI Generator
 
-Independent racing AI research and generation tools. The initial target is F1 25. Future games require separate evidence and adapters.
+Compute three-dimensional speed profiles on an existing Swofty racing line, inspect game resources, and test vehicle models against repeatable scenarios. This is an experimental, read-only preview. It does not write game resources or create a playable track.
 
-This repository is in pre-release development. Original code is licensed under MIT. No public release has been approved. Do not upload game files, local projects or personal information.
+## Quick start on Windows
 
-[Development principles](AGENTS.md)
+Use 64-bit Python 3.14 with Tk and a local checkout. In PowerShell, from the repository root, run
+
+```powershell
+py -3.14 -m venv .venv
+$python = ".\.venv\Scripts\python.exe"
+& $python -m pip install .
+& $python -m f1_ai benchmark --human
+& $python -m f1_ai.gui
+```
+
+The Python package installs the `f1-ai` and `f1-ai-gui` commands. Offline use works after installing dependencies. For development, install with `pip install -e ".[ocp]"` to include CasADi. The synthetic benchmark needs neither Blender nor game assets.
+
+## Local track analysis
+
+```powershell
+$game = "C:\Games\F1 25"
+$track = ".\track.zip"
+& $python -m f1_ai games
+& $python -m f1_ai detect $game
+& $python -m f1_ai inspect $track --human
+& $python -m f1_ai validate $track --human
+& $python -m f1_ai profiles $track --game $game --class f1_2026 --qualifying --fuel 5 --human --out lap.json
+& $python -m f1_ai optimize $track --out candidate.json --human
+```
+
+Use new output filenames. Keep full reports local. For a support request use `--diagnostics check.zip` and inspect the contents before sharing. Nothing is sent automatically.
+
+| Target | Status |
+| --- | --- |
+| F1 25 Steam 1.27, executable SHA-256 `46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389` | Read-only ERP v3 and BXML, F1 2025, F1 2026 and F2 2025 handling, QSS, optional pit and qualifying ERS analyses |
+| Other executable or missing handling assets | Package inspection only. Vehicle analysis fails closed |
+| Native export, TRN certification, complete race strategy, future games | Unavailable |
+
+[User guide](docs/USAGE.md) · [API and architecture](ARCHITECTURE.md) · [Models](docs/MODELS.md) · [Benchmarks](BENCHMARKS.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
+
+Original code is distributed under [MIT](LICENSE). Game data and third-party components retain their own terms. See [distribution review](docs/DISTRIBUTION.md).

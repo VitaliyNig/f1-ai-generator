@@ -1,0 +1,11 @@
+# Reproducing comparisons
+
+Run `python -m unittest discover -s tests` and `python -m f1_ai benchmark --out before.json` on the reference checkout. Repeat on the candidate as after.json. Run the reference comparator with `python -m f1_ai compare before.json after.json`.
+
+A covers contracts, bounds, native parsing, malicious archives, analytical limits and cold imports. B checks constant-radius, hairpin, high-speed, banked, reduced-grip and varying-curvature cases. Each run records three timings, speed hash, lap seconds, extrema in m/s, seam residual and analytical error. The gate requires identical hashes and lap times on the same runtime for refactoring. The 64-epsilon bound accounts for repeated floating point operations in the circle identity. It is not a real-world performance threshold. The physical comparison has its own status. Lower error and residual are desirable. Speed or lap time alone has no acceptance direction.
+
+C requires reviewed code and local full-track data per game, build, track, class, team and conditions. Check per-zone brake distance, profile MAE/RMSE, sector times, geometry, wheel support, fuel, tyres, ERS, pit and resource hashes. D requires controlled repeated live stints, valid telemetry, completion, incidents, traffic and pit behavior. C and D are not provided by hosted CI. Measure timing dispersion, optimizer failures and fallback rates separately. Report Passed, Failed, Inconclusive, Not Applicable or Not Tested per metric.
+
+Keep independent baseline, native, telemetry and analytical references. Separate fitting, development and holdout sets. Rotate omitted tracks and vary class, grip and mass. Include urban, high-elevation, kerb, wet and nonstandard layouts in private verification. Pre-register realistic tolerances using independent noise estimates before claims. Never average away a critical failure.
+
+Record both commit SHAs, model versions, commands, seed when relevant, input hashes, OS, CPU, dependencies, initial state and timings. Keep raw resources local. Benchmark and threshold changes need independent approval.

@@ -1,0 +1,13 @@
+# Distribution review
+
+The project owner selected [MIT](https://opensource.org/license/mit) for original code. Preserve the license and copyright notice in substantial copies, including vendored code. [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) has additional patent and notice provisions. [MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/FAQ/) would impose file-level sharing obligations. This review does not grant rights to any game or third-party asset.
+
+The preview wheel is pure Python. It does not redistribute Python, Tcl/Tk, native solver DLLs or an ERP executable. NumPy and SciPy are installed separately. Retain the exact selected wheel notices, including bundled BLAS and compiler runtimes, in any future bundled build. The numerical stack uses [NumPy](https://numpy.org/doc/stable/license.html) and [SciPy](https://github.com/scipy/scipy/blob/main/LICENSE.txt) under their respective distribution terms. Optional [CasADi](https://web.casadi.org/docs/) uses the LGPL. Audit the actual [IPOPT](https://github.com/coin-or/Ipopt) binary, linear solvers, plugins and vendor notices before redistributing any of them.
+
+This implementation reads ERP resources directly. No external engine library, editor tool, extracted XML, track model, game archive, telemetry log or third-party track is in the preview wheel. Public distribution is pending review of the derivation and distribution rights of adapter constants, build references and native behavior descriptions. The MIT grant covers only rights held by contributors. Keep staging private until clearance.
+
+## Independent test protocol
+
+Install the wheel in a clean Python 3.14 environment on Windows. Verify its SHA-256, run the synthetic benchmark, and inspect a locally authorized track. Record OS, CPU, Python versions, game executable identification and adapter capabilities. Run a dry profile, qualifying ERS and the viewer. Test cancellation and unsupported inputs. Keep originals read-only, compare their SHA-256 before and after, and review the diagnostic ZIP manually. Do not send game assets or a full report. Record whether each step passed, failed or was untested. External validation remains open.
+
+The optional local Windows preview is a separate, unsigned PyInstaller folder. It bundles Python, Tcl/Tk, NumPy and SciPy, excludes CasADi and uses the CLI as the GUI worker. Review the collected notices and each bundled DLL before any redistribution. Use the entire folder, verify SHA256SUMS.txt, then open f1-ai.exe without arguments for the GUI or pass CLI arguments. Build with tools/build-preview.ps1 and explicit Python, Work and Output paths. Do not pack on a machine containing unrelated optional dependencies for public release.
