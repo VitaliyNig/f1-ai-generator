@@ -12,6 +12,7 @@ dependencies = ["numpy>=2.3,<3", "scipy>=1.16,<2"]
 
 [project.optional-dependencies]
 ocp = ["casadi>=3.7,<4"]
+pit = ["embreex==4.4.0"]
 
 [project.scripts]
 f1-ai = "f1_ai.cli:main"

@@ -332,10 +332,65 @@ def indicators(data, car):
     ]
 
 
+def _pit_rows(report):
+    if report["status"] == "Inconclusive":
+        yield ("Review", "Pit clearance", report["reason"])
+        return
+    axis = report["axis"]
+    body = axis["body"]
+    tier = report["settings"]["tier"]
+    faults = axis["axis_faults"]
+    yield (
+        report["status"],
+        "Pit clearance",
+        f"{faults['count']} / {axis['samples']} stations outside limits, {faults['central']} interior",
+    )
+    yield (
+        "Info",
+        "Assumptions",
+        f"{report['vehicles']} vehicles, {report['settings']['steering']}, {report['settings']['shoulder']}, "
+        f"{tier['total_lateral_m']:.2f} m, {tier['total_yaw_deg']:.0f} deg",
+    )
+    for title, count in (
+        ("Wall", body["wall_bad"]),
+        ("Floor", body["floor_bad"]),
+        ("Wheel support", body["wheel_bad"]),
+        ("TS footprint", axis["trackspace_bad"]),
+        ("Pit centre", axis["pit_centre_bad"]),
+    ):
+        yield ("Rejected" if count else "Passed", title, f"{count} failing stations")
+    radius = report["curvature"]
+    actual = radius["minimum_radius_m"]
+    value = f"{actual:.3f} m" if actual is not None else "Straight"
+    yield (
+        "Passed" if report["checks"]["steering"] else "Rejected",
+        "Steering",
+        f"{value}   /   Required radius {radius['required_radius_m']:.3f} m",
+    )
+    for name in ("wheel", "body"):
+        count = axis["zero_pose"][name]["central"]
+        yield (
+            "Rejected" if count else "Passed",
+            "Zero offset",
+            f"{count} interior {name} failures with no drift or yaw",
+        )
+    previous = report.get("junction_comparison")
+    if previous:
+        yield (
+            "Info",
+            "Junction update",
+            f"{previous['original_bad']} to {faults['count']} failing stations on separately sampled grids",
+        )
+    for start, end in faults["groups"]:
+        yield ("Review", "Pit segment", str(start) if start == end else f"{start} to {end}")
+
+
 def review_rows(data):
     """Include every explicit warning, even if an operation or benchmark passed."""
     if data.get("error"):
         yield ("Failed", data.get("error_type", "Processing"), data["error"])
+    if "pit_clearance" in data:
+        yield from _pit_rows(data["pit_clearance"])
     for message in data.get("warnings", []):
         yield ("Review", "Notice", message)
     if "scope" in data:

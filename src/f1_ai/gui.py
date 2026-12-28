@@ -613,11 +613,20 @@ class Window:
             self._heading("Optional limits")
             self._option("mesh", "Mesh intervals")
             self._option("ipopt_seconds", "IPOPT time (s)")
+        elif op == "pit-audit":
+            self._heading("Tracking envelope")
+            self._option("tracking_tier", "Width tier", "street_narrow", ("street_narrow", "narrow", "standard"))
+            self._option("steering", "Steering", "DONOR", ("DONOR", "VERY_HIGH"))
+            self._option("shoulder", "Shoulder", "PAVED", ("PAVED", "ONE_WHEEL"))
+            self._check("repair_pit", "Preview entry and yield repair")
+            note = "Red points show failed checks. VERY_HIGH tests a steering scenario without changing any car."
+            label(self.form, note, fg=ORANGE, wraplength=265, font=SMALL).pack(fill="x", pady=6)
         elif op == "export":
             self._heading("Permitted changes")
             self._check("repair_pit", "Repair pit entry and yield")
             self._check("repair_zones", "Adjust braking coverage")
             self._check("align_controllers", "Align local controllers")
+            self._check("require_pit_clearance", "Require paved pit clearance")
             self._heading("Output")
             self._check("write_package", "Write a new ZIP", True)
             if self.variable("write_package").get():
@@ -843,6 +852,15 @@ class Window:
         self.show_vehicle()
         if data.get("error"):
             self.notify("FAILED", data["error"], RED)
+        elif name == "export" and data.get("export_blocked"):
+            self.notify("BLOCKED", data["export_blocked"], RED)
+        elif name == "pit-audit" and result.code == 3:
+            self.notify("REJECTED", "Review pit checks and red marks on Track. No files were changed.", ORANGE)
+        elif name == "export" and data.get("pit_clearance", {}).get("status") in ("Rejected", "Inconclusive"):
+            title = "Archive checked in memory" if data["export"]["verification_only"] else "New archive verified"
+            self.notify(
+                "REVIEW", title + ". Pit clearance " + data["pit_clearance"]["status"].lower() + ".", ORANGE
+            )
         elif result.code == 3:
             self.notify("REJECTED", "One or more line checks failed. The original route remains in place.", ORANGE)
         elif result.code:
@@ -869,7 +887,7 @@ class Window:
         tab = (
             "Checks"
             if data.get("error")
-            or name in ("detect", "benchmark", "experiment", "compare", "export", "native-reference")
+            or name in ("detect", "benchmark", "experiment", "compare", "export", "native-reference", "pit-audit")
             else (
                 "Graphs"
                 if self.views and name not in ("optimize", "trajectory")

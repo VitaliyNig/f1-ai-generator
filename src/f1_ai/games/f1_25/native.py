@@ -299,7 +299,7 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
         groups.add(SC)
 
     def select(rid, kind, track):
-        if measured and kind == "TRN~":
+        if (measured and kind == "TRN~") or (for_export and kind == "TS"):
             return True
         if kind not in SUFFIX and not (measured and kind in CONTROL) and not (strategy and kind in TYPES):
             return False

@@ -67,6 +67,7 @@ class CircuitMap(Plot):
     def set(self, data):
         p, q, pit, brakes = map_data(data)
         self.model = (p, q, pit, brakes) if p else None
+        self.pit_faults = data.get("plot", {}).get("pit_faults", ())
         self.fit()
 
     def fit(self, _event=None):
@@ -145,6 +146,31 @@ class CircuitMap(Plot):
         if pit:
             _line(self, [xy(p) for p in pit], fill=BLUE, width=3, joinstyle="round")
             keys.append((BLUE, "Pit"))
+            if self.pit_faults:
+                # Draw each contiguous run separately. Joining two distant
+                # faults would mark a valid section between them.
+                runs = []
+                for i in self.pit_faults:
+                    if type(i) is not int or not 0 <= i < len(pit):
+                        continue
+                    if not runs or runs[-1][1] + 1 != i:
+                        runs.append([i, i])
+                    else:
+                        runs[-1][1] = i
+                for first, last in runs:
+                    a, b = xy(pit[first]), xy(pit[last])
+                    if math.dist(a, b) < 2:
+                        x, y = a
+                        self.create_oval(x - 3, y - 3, x + 3, y + 3, fill=RED, outline="")
+                    if first < last:
+                        _line(
+                            self,
+                            [xy(point) for point in pit[first : last + 1]],
+                            fill=RED,
+                            width=4,
+                            joinstyle="round",
+                        )
+                keys.append((RED, "Pit faults"))
         self.markers = []
         if brakes and self.show_marks:
             for marker in brakes:

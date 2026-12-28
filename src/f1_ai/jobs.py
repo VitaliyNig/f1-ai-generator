@@ -78,6 +78,7 @@ def shareable(data):
             "telemetry",
             "experiment",
             "native-reference",
+            "pit-audit",
             "qualifying",
         ),
         "status": ("Passed", "Failed", "Rejected", "Review", "Inconclusive", "Cancelled"),
@@ -132,6 +133,9 @@ def shareable(data):
     ):
         if isinstance(data.get(field), (dict, list)):
             info[summary] = len(data[field])
+    pit = data.get("pit_clearance")
+    if isinstance(pit, dict) and pit.get("status") in ("Passed", "Rejected", "Inconclusive"):
+        info["pit_clearance"] = pit["status"]
     profiles = data.get("profiles")
     if profiles and isinstance(profiles, dict):
         residuals = [p.get("residual_mps") for p in profiles.values() if isinstance(p, dict)]

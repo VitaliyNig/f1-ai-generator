@@ -31,6 +31,7 @@ DESCRIPTION = dict(
         "strategy": ("native_brakes", "native_vp", "measured", "strategy"),
         "export": ("export", "native_brakes", "native_vp", "measured", "strategy"),
         "native-reference": ("native_reference",),
+        "pit-audit": ("pit_clearance",),
     },
 )
 
@@ -41,6 +42,10 @@ def resolve(game, name):
         return game.detect
     if name in ("inspect", "validate", "optimize", "profiles"):
         return partial(_package, game, name)
+    if name == "pit-audit":
+        from .pit_audit import audit
+
+        return partial(audit, game)
     if name == "native-reference":
         from .reference import reference
 

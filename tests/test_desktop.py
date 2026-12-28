@@ -44,12 +44,26 @@ class Desktop(unittest.TestCase):
             self.parse("profiles", pit_entry=20.0)
         self.assertEqual(self.parse("profiles", pit_cap=18, pit_entry=20, pit_exit=25).pit, [18.0, 20.0, 25.0])
 
+    def test_pit_review_is_read_only_and_export_policy_is_explicit(self):
+        default = self.parse("pit-audit")
+        self.assertEqual(
+            (default.tracking_tier, default.steering, default.shoulder), ("street_narrow", "DONOR", "PAVED")
+        )
+        self.assertTrue(default.plot_data)
+        self.assertFalse(default.repair_pit)
+        args = self.parse(
+            "pit-audit", tracking_tier="narrow", steering="VERY_HIGH", shoulder="ONE_WHEEL", repair_pit=True
+        )
+        self.assertEqual((args.tracking_tier, args.steering, args.shoulder), ("narrow", "VERY_HIGH", "ONE_WHEEL"))
+        self.assertTrue(args.repair_pit)
+        self.assertTrue(self.parse("export", require_pit_clearance=True).require_pit_clearance)
+
     def test_detected_build_restricts_only_installation_dependent_actions(self):
         info = dict(game="f1_25", adapter=GAMES["f1_25"]["adapter"], capabilities=("inspect",))
         for op in ("detect", "inspect", "validate", "optimize", "experiment"):
             with self.subTest(op=op):
                 self.assertEqual(desktop.command(op, self.base, build=info)[0], op)
-        for op in ("profiles", "generate", "strategy", "trajectory", "export", "native-reference"):
+        for op in ("profiles", "generate", "strategy", "trajectory", "export", "native-reference", "pit-audit"):
             with self.subTest(op=op), self.assertRaisesRegex(ValueError, "Unavailable"):
                 desktop.command(op, self.base, build=info)
         info["capabilities"] = ("native_brakes", "native_vp")

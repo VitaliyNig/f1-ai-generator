@@ -67,6 +67,11 @@ ACTIONS = {
         "Solve trajectory",
         "Review measured limits using a weighted fleet. No trajectory is applied to a package.",
     ),
+    "pit-audit": Action(
+        "Pit clearance",
+        "Check pit lane",
+        "Check body, tyres, steering and track volumes along the existing pit line. Read-only.",
+    ),
     "export": Action(
         "Package export",
         "Verify package",
@@ -135,7 +140,7 @@ def command(operation, fields, *, build=None):
             if missing:
                 raise ValueError("Unavailable for the detected build: " + ", ".join(missing))
         argv.extend(("--game-id", game))
-    if operation in ("inspect", "validate", "generate", "strategy", "export", "native-reference"):
+    if operation in ("inspect", "validate", "generate", "strategy", "export", "native-reference", "pit-audit"):
         argv.append("--plot-data")
 
     def option(field):
@@ -198,6 +203,10 @@ def command(operation, fields, *, build=None):
             option(key)
         for key in ("transfer", "refine_wing"):
             toggle(key)
+    elif operation == "pit-audit":
+        for key in ("tracking_tier", "steering", "shoulder"):
+            option(key)
+        toggle("repair_pit")
     elif operation == "export":
         if fields.get("write_package"):
             if not str(fields.get("destination", "")).strip():
@@ -205,7 +214,7 @@ def command(operation, fields, *, build=None):
             option("destination")
         else:
             argv.append("--verify-only")
-        for key in ("repair_pit", "repair_zones", "align_controllers"):
+        for key in ("repair_pit", "repair_zones", "align_controllers", "require_pit_clearance"):
             toggle(key)
     elif operation == "telemetry":
         if not fields.get("car"):

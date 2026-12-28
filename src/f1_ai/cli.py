@@ -122,6 +122,17 @@ def execute(args, *, progress=None):
             plot_data=args.plot_data,
             progress=progress,
         )
+    if op == "pit-audit":
+        return handler(
+            args.package,
+            args.game,
+            repair_pit=args.repair_pit,
+            tier=args.tracking_tier,
+            steering=args.steering,
+            policy=args.shoulder,
+            plot_data=args.plot_data,
+            progress=progress,
+        )
     if op == "trajectory":
         return handler(
             args.package,
@@ -143,6 +154,7 @@ def execute(args, *, progress=None):
             args.destination,
             repair_pit=args.repair_pit,
             align_controllers=args.align_controllers,
+            require_pit_clearance=args.require_pit_clearance,
             repair_zones=args.repair_zones,
             plot_data=args.plot_data,
             progress=progress,
@@ -205,12 +217,13 @@ def parser(parser_class=argparse.ArgumentParser):
             "profiles",
             "generate",
             "native-reference",
+            "pit-audit",
             "trajectory",
             "strategy",
             "export",
         ):
             command.add_argument("--game-id", default=DEFAULT_GAME, help="Select an ID from the games command")
-        if name in ("inspect", "validate", "generate", "strategy", "export", "native-reference"):
+        if name in ("inspect", "validate", "generate", "strategy", "export", "native-reference", "pit-audit"):
             command.add_argument("--plot-data", action="store_true", help="Include local route and VP plot data")
         return command
 
@@ -275,7 +288,19 @@ def parser(parser_class=argparse.ArgumentParser):
             )
         else:
             gen.set_defaults(strategy=True)
+    pit = add("pit-audit")
+    pit.add_argument("package", type=Path)
+    pit.add_argument("--game", type=Path, required=True)
+    pit.add_argument("--repair-pit", action="store_true", help="Check the connector and yield proposal in memory")
+    pit.add_argument("--steering", choices=("DONOR", "VERY_HIGH"), default="DONOR")
+    pit.add_argument("--shoulder", choices=("PAVED", "ONE_WHEEL"), default="PAVED")
+    pit.add_argument("--tracking-tier", choices=("standard", "narrow", "street_narrow"), default="street_narrow")
     export = add("export")
+    export.add_argument(
+        "--require-pit-clearance",
+        action="store_true",
+        help="Block even a verification-only export if the minimum paved PIT check does not pass",
+    )
     export.add_argument("package", type=Path)
     export.add_argument("--game", type=Path, required=True)
     target = export.add_mutually_exclusive_group(required=True)
@@ -343,6 +368,24 @@ def summary(data):
             "evidence",
         )
     }
+    if "pit_clearance" in data:
+        pit = data["pit_clearance"]
+        small["pit_clearance"] = {
+            k: pit[k]
+            for k in ("status", "reason", "checks", "vehicles", "curvature", "junction_comparison")
+            if k in pit
+        }
+        if "axis" in pit:
+            axis = pit["axis"]
+            small["pit_clearance"].update(
+                stations=axis["samples"],
+                failing=axis["axis_faults"]["count"],
+                interior_failing=axis["axis_faults"]["central"],
+                wall=axis["body"]["wall_bad"],
+                wheel=axis["body"]["wheel_bad"],
+                trackspace=axis["trackspace_bad"],
+                pit_centre=axis["pit_centre_bad"],
+            )
     if data.get("schema") == "installed-references/1":
         small = {
             k: data[k]
@@ -438,7 +481,7 @@ def main(argv=None):
         if args.diagnostics:
             diagnostic(args.diagnostics, data)
         print(json.dumps(summary(data), indent=2) if args.human else raw)
-        if args.command == "trajectory" and data.get("status") == "Rejected":
+        if args.command in ("trajectory", "pit-audit", "export") and data.get("status") == "Rejected":
             return 3
         return 1 if data.get("status") == "Failed" else 0
     except (Exception, KeyboardInterrupt) as exc:

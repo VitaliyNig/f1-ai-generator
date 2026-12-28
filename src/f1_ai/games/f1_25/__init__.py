@@ -1,5 +1,6 @@
 """F1 25 installation, build identity and original handling resources."""
 import hashlib
+from importlib.util import find_spec
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -15,9 +16,25 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def handling(root, package):
+    """Use the first exact team/handling match in the declared ERP search order."""
+    from . import dynamics as vd
+    from .formats import read_erp_selected
+
+    prefix = f"eaid://{package}/teams/"
+    seen = set()
+    for erp in vd.team_vtf_erps(root, package):
+        records = read_erp_selected(erp, lambda rid, kind: kind == "VTF" and rid.startswith(prefix))
+        for rid, record in records.items():
+            team = rid[len(prefix):].split("/")[0]
+            if rid == prefix + team + "/handling/" + team + ".vtf" and team not in seen:
+                seen.add(team)
+                yield team, rid, record["data"][0]
+
+
 class F125:
     game = "f1_25"
-    version = "0.9.0"
+    version = "0.10.0"
     project_format = "Swofty/1"
 
     def detect(self, directory):
@@ -35,6 +52,8 @@ class F125:
                 capabilities.extend(("measured", "trn", "native_pit_limits", "strategy"))
                 if set(CLASSES) == set(classes):
                     capabilities.extend(("export", "trajectory", "native_reference"))
+            if find_spec("embreex") is not None:
+                capabilities.append("pit_clearance")
         return GameBuild(self.game, "1.27" if known else "unknown", digest, self.version,
                          tuple(capabilities), classes if known else (), "ERP3/BXML",
                          "vp-1.27.1" if known else "none", "qss3d-1", "season-pack-1",
@@ -42,7 +61,7 @@ class F125:
 
     def fleet(self, directory, classes):
         from . import dynamics as vd
-        from .formats import parse_bxml, read_erp_selected
+        from .formats import parse_bxml
         build = self.detect(directory)
         build.require("vtf")
         if not classes or not set(classes) <= set(build.classes).union(AUXILIARY):
@@ -51,21 +70,14 @@ class F125:
         result = {}
         for group in classes:
             package = group + "_vehicle_package"
-            prefix = f"eaid://{package}/teams/"
             cars = {}
-            for erp in vd.team_vtf_erps(root, package):
-                records = read_erp_selected(erp, lambda rid, kind: kind == "VTF" and rid.startswith(prefix))
-                for rid, record in records.items():
-                    team = rid[len(prefix):].split("/")[0]
-                    if rid != prefix + team + "/handling/" + team + ".vtf" or team in cars:
-                        continue
-                    raw = record["data"][0]
-                    xml = ET.tostring(parse_bxml(raw), encoding="unicode")
-                    car = vd.CarAeroChassisProfile.from_vtf_xml(xml, package=package, car=team)
-                    car.vtf_source = rid
-                    car.asset_root = root.resolve()
-                    car.vtf_binary_sha256 = hashlib.sha256(raw).hexdigest()
-                    cars[team] = car
+            for team, rid, raw in handling(root, package):
+                xml = ET.tostring(parse_bxml(raw), encoding="unicode")
+                car = vd.CarAeroChassisProfile.from_vtf_xml(xml, package=package, car=team)
+                car.vtf_source = rid
+                car.asset_root = root.resolve()
+                car.vtf_binary_sha256 = hashlib.sha256(raw).hexdigest()
+                cars[team] = car
             if not cars:
                 raise ValueError(f"No native handling resources found for {group}")
             result[package] = [cars[k] for k in sorted(cars)]
