@@ -20,6 +20,14 @@ def revision():
             if len(value) == 40 and all(c in "0123456789abcdef" for c in value):
                 return value
         return None
+    try:
+        from ._revision import REVISION
+    except ModuleNotFoundError:
+        pass
+    else:
+        if len(REVISION) == 40 and all(c in "0123456789abcdef" for c in REVISION):
+            return REVISION
+        return None
     root = Path(__file__).resolve().parents[2]
     if not (root/".git").is_dir():
         return None

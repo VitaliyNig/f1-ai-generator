@@ -42,6 +42,14 @@ if ($LocalSolver) {
 $env:PYTHONPATH = $null
 & (Join-Path $bundle 'f1-ai.exe') --version
 if ($LASTEXITCODE -ne 0) { throw 'Windows preview did not start.' }
+if ($LocalSolver) {
+    $oldPath = $env:PATH
+    try {
+        $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+        & (Join-Path $bundle 'f1-ai.exe') --check-solver
+        if ($LASTEXITCODE -ne 0) { throw 'IPOPT failed in the isolated Windows preview.' }
+    } finally { $env:PATH = $oldPath }
+}
 Get-ChildItem -LiteralPath $bundle -File -Recurse | Sort-Object FullName | ForEach-Object {
     $relative = $_.FullName.Substring($bundle.Length + 1).Replace('\','/')
     (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $relative

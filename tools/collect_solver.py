@@ -68,7 +68,22 @@ def collect(bundle):
     directory = Path(dist.locate_file("casadi")).resolve()
     entries = {str(f).replace("\\", "/"): f for f in dist.files}
     manifest = dict(version=dist.version, imports=verify_libraries(directory), files={})
-    target = bundle / "_internal" / "casadi"
+    runtime = bundle / "_internal"
+    home = Path(sys.base_prefix)
+    # The wheel uses the CPython stable ABI. PyInstaller only sees python314.dll
+    # because the replaceable extension is deliberately outside its graph.
+    if (home / "python314.dll").read_bytes() != (runtime / "python314.dll").read_bytes():
+        raise ValueError("Python runtime mismatch")
+    bridge = (home / "python3.dll").read_bytes()
+    target_bridge = runtime / "python3.dll"
+    if target_bridge.exists():
+        if target_bridge.read_bytes() != bridge:
+            raise ValueError("Unexpected stable ABI binary")
+    else:
+        with target_bridge.open("xb") as stream:
+            stream.write(bridge)
+    manifest["python3_abi_sha256"] = hashlib.sha256(bridge).hexdigest()
+    target = runtime / "casadi"
     notices = bundle / "notices" / "casadi"
     target.mkdir()
     notices.mkdir()

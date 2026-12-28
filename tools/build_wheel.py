@@ -15,6 +15,11 @@ import zipfile
 def build(repo, revision, work, output):
     if any(output.glob("*.whl")):
         raise FileExistsError("Use a fresh preview directory")
+    revision = subprocess.check_output(
+        ["git", "-C", repo, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}"], text=True
+    ).strip()
+    if len(revision) != 40 or not set(revision) <= set("0123456789abcdef"):
+        raise ValueError("Expected a complete source revision")
     timestamp = subprocess.check_output(
         ["git", "-C", repo, "show", "-s", "--format=%ct", revision], text=True
     ).strip()
@@ -35,6 +40,10 @@ def build(repo, revision, work, output):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with path.open("xb") as stream:
                     stream.write(files.read(info))
+        # A wheel can be installed far from a Git checkout. Embed provenance
+        # without modifying a source file or requiring git at runtime.
+        with (tree / "src/f1_ai/_revision.py").open("x", encoding="ascii", newline="\n") as marker:
+            marker.write(f'REVISION = "{revision}"\n')
         subprocess.run(
             [
                 sys.executable,
