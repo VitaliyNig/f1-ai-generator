@@ -14,6 +14,8 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m f1_ai.gui
 ```
 
+The [measured trajectory review](docs/TRAJECTORY.md) runs the full 3D solver and can check proposed gate changes in memory. An unsafe or unverified candidate never changes a track package.
+
 The Python package installs the `f1-ai` and `f1-ai-gui` commands. Offline use works after installing dependencies. For development, install with `pip install -e ".[ocp]"` to include CasADi. The synthetic benchmark needs neither Blender nor game assets.
 
 ## Local track analysis
@@ -27,6 +29,7 @@ $track = ".\track.zip"
 & $python -m f1_ai validate $track --human
 & $python -m f1_ai profiles $track --game $game --class f1_2026 --qualifying --fuel 5 --human --out lap.json
 & $python -m f1_ai optimize $track --out candidate.json --human
+& $python -m f1_ai trajectory $track --game $game --transfer --out gates.json --human
 & $python -m f1_ai generate $track --game $game --mode measured --directory .\results --human
 & $python -m f1_ai strategy $track --game $game --complete-roster --directory .\fleet --human
 & $python -m f1_ai export $track --game $game --verify-only --human

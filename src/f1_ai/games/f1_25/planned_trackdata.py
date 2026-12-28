@@ -19,7 +19,7 @@ def _operations(document, code):
         document = json.loads(document)
     rows = document.get('ops') if isinstance(document, dict) else document
     if not isinstance(rows, (list, tuple)):
-        raise ValueError('Неверные операции базы для TrackData.')
+        raise ValueError('Invalid database operations for TrackData.')
     result = {}
     for op in rows:
         field = op.get('field')
@@ -27,7 +27,7 @@ def _operations(document, code):
             continue
         match = _SELECT.fullmatch(op.get('select') or '')
         if not match:
-            raise ValueError('Неоднозначная область операции TrackData для ' + field)
+            raise ValueError('Ambiguous TrackData operation scope for ' + field)
         if match[2] != code:
             continue
         label = match[1], field
@@ -35,7 +35,7 @@ def _operations(document, code):
         if (op.get('op') != 'set' or 'value_from' in op or type(tag) is not int or tag != TYPES[field]
                 or type(op.get('value')) not in (int, float, str) or label in result
                 or tag == 4 and not isinstance(op['value'], str)):
-            raise ValueError('Не подтверждено единственное типизированное значение TrackData: ' + '/'.join(label))
+            raise ValueError('Expected exactly one typed TrackData value for ' + '/'.join(label))
         result[label] = copy.deepcopy(op)
     return result
 
@@ -54,14 +54,14 @@ class PlannedTrackData:
         self.activation = self.manifest['activation']
         self.donor = self.activation.get('copy_from_track') or self.activation.get('copy_slot')
         if not self.code or not self.donor:
-            raise ValueError('Для переноса TrackData нужны код и источник трассы.')
+            raise ValueError('Cloning TrackData requires a target and a source track.')
         self._datasets = database.datasets()
         self._direct = {}
         self.operations = _operations(ops, self.code)
         self.mirrors = []
         for (ds, field), op in self.operations.items():
             if ds not in self._datasets:
-                raise ValueError('Неизвестный набор TrackData: ' + ds)
+                raise ValueError('Unknown TrackData set ' + ds)
             old = self._raw(ds, self.code, field)
             if old is not None and _same(field, old['value'], op['value']):
                 self._return_to_stock(ds, field, op, synchronize)
@@ -88,7 +88,7 @@ class PlannedTrackData:
         if (self.code != manifest.get('track_code')
                 or any(self.activation.get(k) != activation.get(k) for k in ('copy_from_track', 'copy_slot', 'overrides'))
                 or ops is not None and self.operations != _operations(ops, self.code)):
-            raise ValueError('План переноса TrackData не соответствует настройкам трассы.')
+            raise ValueError('TrackData plan does not match the track settings.')
 
     def _raw(self, ds, track, field):
         key = ds, track, field
@@ -97,7 +97,7 @@ class PlannedTrackData:
             # Parent fallback belongs *after* examining both direct rows.
             if row is not None and row['dataset'] == ds:
                 if row.get('tag') != TYPES[field]:
-                    raise ValueError('Неверный тип TrackData: ' + ds + '/' + field)
+                    raise ValueError('Invalid TrackData type for ' + ds + '/' + field)
                 self._direct[key] = dict(row, track=track)
             else:
                 self._direct[key] = None
@@ -107,7 +107,7 @@ class PlannedTrackData:
         matching = [r for r in self.activation.get('overrides', [])
                     if (not r.get('datasets') or ds in r['datasets']) and fnmatch.fnmatchcase(field, r['path'])]
         if len({str(r['value']) for r in matching}) > 1:
-            raise ValueError(f'Конфликт activation.overrides в {ds}/{field}.')
+            raise ValueError(f'Conflicting activation.overrides entries in {ds}/{field}.')
         return matching
 
     def _return_to_stock(self, ds, field, op, synchronize):
@@ -118,8 +118,8 @@ class PlannedTrackData:
         if before is None or _same(field, before['value'], op['value']):
             return
         if not synchronize or any(r['path'] != field for r in matches):
-            raise ValueError(f'{ds}/{field}: Swofty пропустит возврат к исходному значению. '
-                             'Укажите его явно только для этого набора в activation.overrides.')
+            raise ValueError(f'Swofty would skip restoring {ds}/{field} to the original value. '
+                             'Specify that value explicitly only for this dataset in activation.overrides.')
         kept = []
         for rule in self.activation.get('overrides', []):
             if rule not in matches:
@@ -138,7 +138,7 @@ class PlannedTrackData:
         ds = dataset
         while ds:
             if ds in ancestry or ds not in self._datasets:
-                raise ValueError('Недопустимая цепочка наследования TrackData: ' + dataset)
+                raise ValueError('Invalid TrackData inheritance chain for ' + dataset)
             ancestry.append(ds)
             ds = self.database.get(self._datasets[ds] + '.parent_data_set')
         native = selected = None
@@ -171,5 +171,5 @@ class PlannedTrackData:
 def planned_trackdata(database, manifest, ops=(), *, synchronize=False):
     """Plan a stock-to-target copy. Callers enabling synchronization must emit plan.manifest."""
     if isinstance(database, PlannedTrackData):
-        raise ValueError('Нельзя повторно клонировать уже запланированную TrackData.')
+        raise ValueError('Cannot clone previously planned TrackData again.')
     return PlannedTrackData(database, manifest, ops, synchronize=synchronize)

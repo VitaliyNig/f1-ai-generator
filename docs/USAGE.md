@@ -8,6 +8,7 @@ A ZIP must contain root-level metadata files named swofty.json and manifest.json
 - Fuel is fixed mass in kg. Grip is a positive multiplier. Pressure is relative to reference atmosphere. Missing manifest values fall back to medium wing and pressure ratio 1 with a warning. Supply `--pressure` and `--wing` to override. The calculation uses measured gate positions, racing offsets and unverified crossfall estimates without native TRN certification. Active aerodynamic zones are disabled in this workflow.
 - `--qualifying` finds a common feasible power fraction and records deploy, recovery, store and convergence evidence. F2 reports no hybrid allocation. Check the feasibility flag.
 - `--pit 20 60 65` supplies cap, fork and join speeds in m/s for a what-if case. Use the actual appropriate values. The pit solver samples pit_1 on the 5 m grid and maps the limiter from knot fraction to arc distance. Its cap check is discrete. This experiment cannot replace per-class database and 910-row verification.
+- [`trajectory`](TRAJECTORY.md) evaluates a measured three-dimensional OCP using the installed fleet. Add `--transfer` for the native gate and BXML review. The JSON separates solver convergence, the selected gate edits and whole-lap quality.
 - `optimize` returns the imported and minimum-curvature candidate lines in metres. It does not apply offsets to a track. The candidate still needs TRN, tyre, white-line, opponent and connector checks.
 - `telemetry lap.csv lap.json --car f1_2026_vehicle_package/ferrari` expects distance_m,speed_mps, strictly increasing distances, one lap, SI and matching origin. MAE and RMSE are sample weighted. Align conditions separately. No live capture is started.
 - `benchmark --out baseline.json` and `compare baseline.json candidate.json` operate on synthetic reports. Use identical machines and versions.
@@ -46,6 +47,6 @@ The last file is an intermediate plan. Review the report before use. The generat
 
 For a verified standalone ZIP or an in-memory dry run, see [Exporting a Swofty track](EXPORT.md).
 
-Commands emit JSON by default. Exit 0 means the requested calculation completed, 1 means a failed check, 2 means invalid input or another error. The GUI invokes the CLI in a child process. Cancel stops that process. Orange means decreasing speed. Logged braking intervals use the more restrictive acceleration threshold in the report.
+Commands emit JSON by default. Exit 0 means the requested calculation completed, 1 means a failed check, 2 means invalid input or another error, and 3 reports a rejected trajectory with a valid diagnostic result. The GUI invokes the CLI in a child process. Cancel stops that process. Orange means decreasing speed. Logged braking intervals use the more restrictive acceleration threshold in the report.
 
 If the setup changes, repeat detect and re-run analysis. A diagnostic ZIP contains only version, operation, timing, error type, build and aggregate solver information. A full JSON report contains local geometry and performance data. Do not upload it without clearance.

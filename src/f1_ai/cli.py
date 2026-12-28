@@ -52,6 +52,11 @@ def execute(args):
     game = adapter("f1_25")
     if op == "games":
         return dict(games=[dict(game=game.game, adapter=game.version, status="experimental")])
+    if op == "trajectory":
+        from .games.f1_25.trajectory import trajectory
+        return trajectory(args.package, args.game, backend=args.backend, fuel_kg=args.fuel,
+                          max_cpu_time_s=args.ipopt_seconds, mesh=args.mesh, refine_downforce=args.refine_wing,
+                          transfer=args.transfer)
     if op == "export":
         from .swofty_export import export
         if args.destination is not None and args.destination.suffix.lower() != ".zip":
@@ -126,6 +131,15 @@ def parser():
     cmd.add_argument("--grip", type=float, default=1.)
     cmd.add_argument("--pit", type=float, nargs=3, metavar=("CAP", "ENTRY", "EXIT"), help="Pit sensitivity in m/s")
     cmd.add_argument("--qualifying", action="store_true", help="Constrain ERS work on a flying lap")
+    study = add("trajectory")
+    study.add_argument("package", type=Path)
+    study.add_argument("--game", type=Path, required=True)
+    study.add_argument("--backend", choices=("auto", "fallback", "casadi"), default="auto")
+    study.add_argument("--fuel", type=float, default=40., help="Fuel mass in kg, within each car's tank")
+    study.add_argument("--mesh", type=int, help="Target number of mesh intervals (32-1500)")
+    study.add_argument("--ipopt-seconds", type=float, help="IPOPT CPU time budget")
+    study.add_argument("--transfer", action="store_true", help="Evaluate a native gate transfer in memory")
+    study.add_argument("--refine-wing", action="store_true", help="Re-evaluate downforce on the candidate")
     for operation in ("generate", "strategy"):
         gen = add(operation)
         gen.add_argument("package", type=Path)
@@ -164,6 +178,10 @@ def parser():
 def summary(data):
     small = {k: v for k, v in data.items() if k not in
              ("fuel_plan", "resource_changes", "vehicles", "profiles", "points_m", "stations_m", "original_m", "candidate_m")}
+    if "solver" in data and "candidate_m" in data:
+        for key in ("metrics", "gate_ids", "offsets_m", "candidate_normals", "surface_up", "corridor_m",
+                    "speed_mps", "curvature_inv_m", "source_hashes"):
+            small.pop(key, None)
     if "profiles" in data:
         small["laps_s"] = {k: round(v["lap_s"], 4) for k, v in data["profiles"].items()}
     if "vehicles" in data:
@@ -205,6 +223,8 @@ def main(argv=None):
         if args.diagnostics:
             diagnostic(args.diagnostics, data)
         print(json.dumps(summary(data), indent=2) if args.human else raw)
+        if args.command == "trajectory" and data.get("status") == "Rejected":
+            return 3
         return 1 if data.get("status") == "Failed" else 0
     except Exception as exc:
         data = dict(meta, status="Failed", error_type=type(exc).__name__, error=str(exc)[:300])

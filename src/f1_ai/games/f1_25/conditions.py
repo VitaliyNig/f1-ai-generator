@@ -124,13 +124,29 @@ class Conditions:
         return cap, controls, note
 
 
-def prepare(package, game, geometry, groups, fleet, *, wing=None, pressure=None):
-    """Project the package onto the installed database in memory without installation."""
+def track_database(game):
     root = vd.game_asset_root(game)
     dbfile = root.parent/"game_package/gamedatabases/gamedatabases.2025.bin"
     raw = dbfile.read_bytes()
     signature = _sha(raw)
     db = gamedb_read.Database(raw)
+    return root, db, signature
+
+
+def road_data(package):
+    trn, = (r for r in package.records.values() if r["type"] == "TRN~")
+    if not trn["id"].endswith("?context=physics_terrain"):
+        raise ValueError("Expected the physics collision resource")
+    blob, = trn["data"]
+    road = TrnRoadSource.from_trn_bytes(blob)
+    if road is None:
+        raise ValueError("Missing supported collision tiles in physics TRN")
+    return road, blob
+
+
+def prepare(package, game, geometry, groups, fleet, *, wing=None, pressure=None):
+    """Project the package onto the installed database in memory without installation."""
+    root, db, signature = track_database(game)
     m = package.manifest
     ops = {"ops": list(package.operations)}
     planned = gamedb_read.planned_trackdata(db, m, ops)
@@ -156,11 +172,7 @@ def prepare(package, game, geometry, groups, fleet, *, wing=None, pressure=None)
         raise ValueError("Pressure ratio outside supported range")
     if wing not in (*vd.DOWNFORCE_LEVELS, None, "auto"):
         raise ValueError("Invalid wing level")
-    trn, = (r for r in package.records.values() if r["type"] == "TRN~")
-    if not trn["id"].endswith("?context=physics_terrain"):
-        raise ValueError("Expected the physics collision resource")
-    blob, = trn["data"]
-    road = TrnRoadSource.from_trn_bytes(blob)
+    road, blob = road_data(package)
     grids = synthesis.vp_route_grids(geometry[0], geometry[2], road)
     surfaces = {"main": _report(grids[0]), "pit_1": _report(grids[1])}
     controls = dict(xmode_source=package.roots["TM"], maintrack_spline_pts=_maintrack(package))

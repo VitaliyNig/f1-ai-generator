@@ -314,6 +314,14 @@ def _select_exit_index(data: dict) -> tuple[int, dict]:
     return tier3[0]['idx'], tier3[0]
 
 
+class InsufficientGates(ValueError):
+    """There are too few native gates to evaluate a junction."""
+
+
+class InvalidGateCoordinates(ValueError):
+    """A junction contains a nonfinite coordinate."""
+
+
 def inspect_connectors(root: ET.Element, *, ts_root=None, tm_root=None, pit_speed_limit_kph: float = 80.0) -> dict:
     """Verify pit entry/exit connectors for forward progress, BuildGraph junction curvature, and marker separation."""
     data = _route_data(root)
@@ -322,9 +330,9 @@ def inspect_connectors(root: ET.Element, *, ts_root=None, tm_root=None, pit_spee
     pit_ids = data['pit_interior']
     n = len(main_ids)
     if len(pit_ids) < 3 or n < 3:
-        raise ValueError("Invalid gate positions or insufficient gates to check a pit connector.")
+        raise InsufficientGates("At least three main and three interior pit gates are required.")
     if not np.isfinite(list(P3.values())).all():
-        raise ValueError("Invalid gate positions or insufficient gates to check a pit connector.")
+        raise InvalidGateCoordinates("Invalid gate coordinates at a pit connector.")
 
     fi = main_ids.index(data['entry_gate'])
     ji = main_ids.index(data['exit_gate'])

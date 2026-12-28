@@ -411,3 +411,24 @@ class TrnRoadSource:
         if triangle_index is not None:
             triangle_index[~hit] = -1
         return ys, up, kinds, hit
+
+
+def has_native_query(terrain):
+    """Reuse probes only for explicitly declared types with the original method."""
+    return (isinstance(terrain, TrnRoadSource)
+            and vars(type(terrain)).get("supports_unique_hit") is True
+            and getattr(terrain, "supports_unique_hit", False) is True
+            and getattr(terrain.query_surface, "__func__", None) is TrnRoadSource.query_surface)
+
+
+def load_road_source(source):
+    """Accept classified measurements or a native TRN payload. Hosts resolve paths."""
+    if source is None or hasattr(source, 'query_surface'):
+        return source
+    if isinstance(source, (bytes, bytearray, memoryview)):
+        return TrnRoadSource.from_trn_bytes(bytes(source))
+    # Let diagnostics distinguish an absent input from a malformed payload.
+    from pathlib import Path
+    if isinstance(source, (str, Path)) and not Path(source).is_file():
+        return None
+    raise ValueError("Provide TRN bytes or a classified terrain source")

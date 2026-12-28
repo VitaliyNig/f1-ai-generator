@@ -78,15 +78,21 @@ def _segment_to_polyline(start, delta, length_sq, seg_a, seg_b):
     return best_t, best_dist
 
 
-def mapping(root, ts, *, tolerance_m=1.0):
-    from .corner_guard import routes
-
+def validate_tolerance(tolerance_m):
+    """Reject invalid options before an adapter starts reading its files."""
     try:
         tolerance_m = float(tolerance_m)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError('VP mapping tolerance must be finite and nonnegative') from exc
     if not np.isfinite(tolerance_m) or tolerance_m < 0:
         raise ValueError('VP mapping tolerance must be finite and nonnegative')
+    return tolerance_m
+
+
+def mapping(root, ts, *, tolerance_m=1.0):
+    from .corner_guard import routes
+
+    tolerance_m = validate_tolerance(tolerance_m)
     seqs, positions = routes(root)
     pit_ids = seqs['pit']
     gates = positions(pit_ids)
