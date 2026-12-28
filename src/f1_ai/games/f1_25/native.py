@@ -15,7 +15,7 @@ from .conditions import CONTROL, SC, prepare as prepare_conditions
 from .ers_binding import for_manifest
 from .formats import parse_bxml
 from ...api import adapter
-from ...files import output_tree
+from ...files import fresh_path, output_tree
 from ...swofty import inspect
 
 
@@ -344,6 +344,10 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
 
 
 def generate(path, game, *, output=None, progress=None, **options):
+    if output is not None:
+        output = fresh_path(output, game=game)
+    if progress:
+        progress(0, 0, "Reading package and vehicle data")
     return solve_all(prepare(path, game, **options), output=output, progress=progress)
 
 
@@ -386,4 +390,7 @@ def solve_all(job, *, output=None, progress=None, collect=None):
         report["cache_key"] = job.build.cache_key(keys, {**job.settings, "vehicles": sorted(job.inputs)})
         if directory is not None:
             (directory/"report.json").write_text(json.dumps(report, allow_nan=False, indent=2), encoding="utf-8")
+        if progress:
+            label = "Publishing verified fragments" if directory is not None else "Vehicle calculations complete"
+            progress(len(job.inputs), len(job.inputs), label)
     return report

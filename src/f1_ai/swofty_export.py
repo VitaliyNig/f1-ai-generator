@@ -1,15 +1,15 @@
 """Local-only Swofty export. Never load native libraries or execute package actions."""
 
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 import io
 import hashlib
 import json
 import os
 from pathlib import Path
-import tempfile
 import time
 import zipfile
 
+from .files import fresh_path, new_file as _new_output
 from .swofty import _check_archive, _members, _json, documents as _documents
 from .games.f1_25 import ers_plan, erp_writer, export_plan, fuel_merge, native
 
@@ -137,22 +137,6 @@ def _verify(source, path, erp, edits, metadata, signatures, *, track_policy=Fals
     return result
 
 
-@contextmanager
-def _new_output(path):
-    """Publish a verified file exclusively. A competing writer always wins."""
-    path = Path(path).absolute()
-    if path.exists() or path.is_symlink() or not path.parent.is_dir():
-        raise FileExistsError("Choose a new file in an existing output directory")
-    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".f1-ai-export-") as working:
-        pending = Path(working) / "candidate.tmp"
-        yield pending
-        if os.name == "nt":
-            # MoveFile on Windows is atomic and refuses an existing destination.
-            pending.rename(path)
-        else:
-            os.link(pending, path)
-
-
 def export(
     path, game, destination, *, repair_pit=False, align_controllers=False, repair_zones=False, progress=None
 ):
@@ -163,12 +147,14 @@ def export(
             raise ValueError("In-memory verification supports inputs up to 2 GiB. Choose a new destination file.")
         target = _Preview()
     else:
-        dest = Path(destination)
+        dest = fresh_path(destination, game=game)
         if dest.suffix.lower() != ".zip":
             raise ValueError("Choose a ZIP filename")
-        if path.resolve() == dest.resolve() or dest.exists() or dest.is_symlink() or not dest.parent.is_dir():
+        if path.resolve() == dest:
             raise FileExistsError("The destination must be a new file")
         target = _new_output(dest)
+    if progress:
+        progress(0, 0, "Reading package and vehicle data")
     started = time.perf_counter()
     job = native.prepare(
         path, game, mode="measured", strategy=True, complete_roster=True, for_export=True, repair_pit=repair_pit
@@ -236,4 +222,7 @@ def export(
                 "Uses matching controller data from the local installation. Keep this copy private."
             )
         json.dumps(report, allow_nan=False)
+        if progress:
+            label = "Publishing verified package" if destination is not None else "Verification complete"
+            progress(len(job.inputs), len(job.inputs), label)
     return report

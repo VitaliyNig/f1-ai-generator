@@ -47,6 +47,28 @@ The last file is an intermediate plan. Review the report before use. The generat
 
 For a verified standalone ZIP or an in-memory dry run, see [Exporting a Swofty track](EXPORT.md).
 
-Commands emit JSON by default. Exit 0 means the requested calculation completed, 1 means a failed check, 2 means invalid input or another error, and 3 reports a rejected trajectory with a valid diagnostic result. The GUI invokes the CLI in a child process. Cancel stops that process. Orange means decreasing speed. Logged braking intervals use the more restrictive acceleration threshold in the report.
+### Automation, progress and cancellation
 
-If the setup changes, repeat detect and re-run analysis. A diagnostic ZIP contains only version, operation, timing, error type, build and aggregate solver information. A full JSON report contains local geometry and performance data. Do not upload it without clearance.
+Run `f1-ai games` to see implemented adapters. The offline package commands accept `--game-id f1_25`. Select a supported installation with `--game DIR` and check its version and capabilities with `detect DIR`. Repeat detection after any update.
+
+Commands write one JSON result to stdout. Use `--human` to show a compact summary and `--out run.json` for the detailed local result. Use distinct, new filenames in existing directories outside the specified game installation. Existing packages, reports, output folders and diagnostic archives are never overwritten. Invalid options and execution errors produce a final JSON error on stderr.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The requested task completed. Check the reported scope and status before drawing conclusions. |
+| 1 | At least one validation check failed. |
+| 2 | Invalid input, missing dependency or processing error. |
+| 3 | The rejected trajectory has a valid report. Its coordinates are for review only. |
+| 130 | Cancellation or keyboard interrupt. |
+
+```powershell
+f1-ai generate track.zip --game DIR --mode measured --class f1_2026 --team ferrari --progress --cancel-file stop.flag --out run.json --diagnostics issue.zip
+```
+
+With `--progress`, stderr carries one JSON event per line. Each event includes elapsed seconds and a label. Counts belong to the current stage and can restart for a second pass after a repair. A zero total denotes an indeterminate stage. The local result also contains the event sequence. The cancellation signal is a file created by the caller. A pre-existing signal stops the job before calculation. The caller owns its removal. Active native calls can take time to reach the next checkpoint. Publication is the final checkpoint. Once it starts, the program finishes the write. Never terminate the process to cancel an export. If an unrelated disk error occurs after publication starts, inspect the output before retrying.
+
+An explicit `--backend casadi` requires an importable solver. Check convergence, the backend actually used, the solver status and the line review separately. With `auto`, the solver may select a fallback. Only a verified solver result counts as evidence for that backend.
+
+### Private reports and support
+
+The local JSON may contain geometry, vehicle identifiers, native hashes, timings, private paths in error descriptions and performance curves. Keep it local. A diagnostic ZIP is created only on request. It contains `diagnostic.json` and `summary.txt` from the same restricted set of version identifiers, game build fingerprint, operation, status, timings, counts, residuals and solver fields. It omits free text, event labels, paths, track names, car names, telemetry, curves, archive contents and raw exceptions. Review both entries before sharing. Nothing is sent automatically.

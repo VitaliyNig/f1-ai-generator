@@ -110,6 +110,8 @@ def prepare(
 ):
     if backend not in ("auto", "casadi", "fallback"):
         raise ValueError("Unknown trajectory solver")
+    if backend == "casadi" and not ocp.has_casadi():
+        raise ValueError("CasADi is unavailable. Install the optional solver or select fallback.")
     if mesh is not None and (type(mesh) is not int or not 32 <= mesh <= 1500):
         raise ValueError("Mesh target must be an integer from 32 to 1500")
     if max_cpu_time_s is not None and not 0 < max_cpu_time_s <= 3600:

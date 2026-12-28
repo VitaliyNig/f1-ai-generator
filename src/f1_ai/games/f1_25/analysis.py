@@ -68,7 +68,7 @@ def braking(solution):
 
 
 def profiles(package, fleet, *, fuel_kg=0., grip=1., pressure=None, wing=None,
-             team=None, qualifying=False, pit_speeds=None):
+             team=None, qualifying=False, pit_speeds=None, progress=None):
     m = package.manifest
     grid = main_grid(package)
     params = {r["path"]: r["value"] for r in m["activation"]["track_overrides"]}
@@ -90,10 +90,14 @@ def profiles(package, fleet, *, fuel_kg=0., grip=1., pressure=None, wing=None,
     conditions = dict(fuel_kg=fuel_kg, grip_scale=grip, barometric_pressure=pressure, initial_ers_fraction=1.)
     sources = {(group, c.car): c.vtf_binary_sha256 for group, cars in fleet.items() for c in cars}
     result = {}
-    for group, cars in vd.peloton_for_track(fleet, m["track_code"], for_manifest(m)).items():
+    peloton = vd.peloton_for_track(fleet, m["track_code"], for_manifest(m))
+    total = sum(1 for cars in peloton.values() for car in cars if not team or car.car == team)
+    for group, cars in peloton.items():
         for car in cars:
             if team and car.car != team:
                 continue
+            if progress:
+                progress(len(result), total, group + "/" + car.car)
             if fuel_kg > car.fuel_capacity_kg:
                 raise ValueError("Fuel exceeds VTF capacity")
             energy = None
@@ -114,6 +118,8 @@ def profiles(package, fleet, *, fuel_kg=0., grip=1., pressure=None, wing=None,
                 vtf_sha256=sources[group, car.car], energy=energy)
     if not result:
         raise ValueError("No matching VTF team")
+    if progress:
+        progress(len(result), total, "Vehicle calculations complete")
     return dict(profiles=result, settings=dict(**conditions, wing=wing, qualifying=qualifying, pit_speeds=pit_speeds),
                 stations_m=grid["stations_m"].tolist(), length_m=grid["length_m"],
                 points_m=grid["points_xyz"].tolist(), warnings=warnings)
