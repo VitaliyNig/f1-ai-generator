@@ -5,6 +5,8 @@ import dataclasses
 import math
 import numpy as np
 
+from .contracts import SpeedGrid, VehicleLaw, aero_controls, station_values
+
 
 GRAVITY = 9.80665
 STEP_M = 5.0
@@ -102,17 +104,23 @@ def qss_apex_speeds(car, mass, grip, kh, kn, cos_att, bank_support, wb, lift):
     return limit
 
 
-def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficiency,
+def solve_grid(grid, car_profile: VehicleLaw, *, wing_setup, grip_scale, m, engine_efficiency,
                ers_mode, eb, barometric_pressure, closed, v_entry, v_exit,
                speed_cap_mps, local_grip_scale, ers_power_fraction, periodic_flying_lap,
-               phi_in, drag_coefficient, activation, power_policy, drive_lut, split_supported,
+               phi_in=None, drag_coefficient, activation, power_policy, drive_lut, split_supported,
                lateral_model=None):
     """Solve an already sampled arc with explicit aerodynamic and energy policies."""
-    stations = np.asarray(grid['stations_m'], dtype=float)
-    total_len = float(grid['length_m'])
-    kap_h = np.asarray(grid['kappa_h'], dtype=float)
-    theta = np.asarray(grid['grade_rad'], dtype=float)
-    kap_v = np.asarray(grid['kappa_v'], dtype=float)
+    if isinstance(grid, SpeedGrid):
+        if phi_in is not None:
+            raise ValueError("Supply the inward bank only once")
+        sampled = grid
+    else:
+        sampled = SpeedGrid.from_samples(grid, phi_in)
+    stations, total_len, kap_h, kap_v, theta, phi_in = sampled.arrays()
+    if any(not math.isfinite(x) or x <= 0. for x in (m, grip_scale, barometric_pressure, engine_efficiency, eb)):
+        raise ValueError("Mass, grip, pressure and efficiencies must be positive finite values")
+    if not closed and any(x is not None and (not math.isfinite(x) or x < 0.) for x in (v_entry, v_exit)):
+        raise ValueError("Entry and exit speeds must be finite and nonnegative")
     n = len(stations)
     # Optional paired sensitivity only. Keep the nominal clock and the
     # scalar path unchanged for all callers without measured edge use.
@@ -124,7 +132,7 @@ def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficienc
         nodes = nodes * grip_scale
     scale_l = [grip_scale]*n if nodes is None else nodes.tolist()
 
-    u_fw, u_rw = activation
+    u_fw, u_rw = aero_controls(activation, n)
     cl0_val, cd0_val = car_profile.aero_coefficients(wing_setup, front_open=0.0, rear_open=0.0)
     cl0_s, cd0_s = float(cl0_val), float(cd0_val)
     cl_arr, cd_arr = car_profile.aero_coefficients(wing_setup, front_open=u_fw, rear_open=u_rw)
@@ -164,7 +172,10 @@ def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficienc
             reference_load=FZ_REF_N, minimum_load=fz_min, weight=m * GRAVITY)
 
     if speed_cap_mps is not None:
-        v_ap = np.minimum(v_ap, np.broadcast_to(np.asarray(speed_cap_mps, dtype=float), (n,)))
+        ceiling = station_values(speed_cap_mps, n, "speed limit in m/s", scalar=True)
+        if (ceiling < 0.).any():
+            raise ValueError("Speed limits must be nonnegative")
+        v_ap = np.minimum(v_ap, ceiling)
     if not closed:
         if v_entry is not None:
             v_ap[0] = min(float(v_ap[0]), float(v_entry))
@@ -176,11 +187,29 @@ def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficienc
         raise ValueError('ERS power fraction outside [0, 1]')
     if car_profile.deploy_limit_j == 0.:
         ers_power_fraction = 0.
+    def table(mode, *, partial=False):
+        power = np.asarray(drive_lut(engine_efficiency=engine_efficiency, ers_mode=mode, partial_aero=partial))
+        # A vehicle may retain samples above the ceiling for a cut-off interpolation cell.
+        if (power.ndim != 1 or len(power) <= SPEED_LUT_MAX_MPS * DRIVE_STEPS_PER_MPS
+                or power.dtype.kind not in 'iuf' or not np.isfinite(power).all()):
+            raise ValueError("Expected finite mechanical power in W across the drive grid")
+        return power
+
+    ice = None
+
+    def combustion():
+        nonlocal ice
+        if ice is None:
+            ice = table(0)
+        return ice
+
     def power_lut(partial=False):
-        power = drive_lut(engine_efficiency=engine_efficiency, ers_mode=ers_mode, partial_aero=partial)
+        power = table(ers_mode, partial=partial)
         if ers_power_fraction != 1.0:
-            ice = drive_lut(engine_efficiency=engine_efficiency, ers_mode=0)
-            power = ice + (power - ice) * ers_power_fraction
+            base = combustion()
+            if base.shape != power.shape:
+                raise ValueError("Power modes must use the same drive grid")
+            power = base + (power - base) * ers_power_fraction
         return power.tolist()
     p_lut = power_lut()
     split_aero = bool(split_supported and np.any((u_fw > 0.5) & (u_rw < 0.5)))
@@ -189,11 +218,13 @@ def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficienc
         if split_aero
         else p_lut
     )
+    if len(p_lut_partial) != len(p_lut):
+        raise ValueError("Power modes must use the same drive grid")
     partial_mask_l = ((u_fw > 0.5) & (u_rw < 0.5)).tolist() if split_aero else None
     max_lut_idx = len(p_lut) - 2
     cut_node, full_cut, cut_slope, hard_right = car_profile.ice_cut_cell()
     if cut_node >= 0:
-        cut_power = float(drive_lut(engine_efficiency=engine_efficiency, ers_mode=0)[cut_node])
+        cut_power = float(combustion()[cut_node])
         hard_right *= engine_efficiency
     f_brk_cap = car_profile.max_mechanical_brake_force_n() * (eb / max(car_profile.eta_brake, 1e-6))
 
@@ -226,6 +257,8 @@ def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficienc
     sqrt = math.sqrt
 
     mode, params, energy_limits = power_policy
+    if params is not None and not callable(energy_limits):
+        raise ValueError("Power policy parameters require a limit function")
     timed_cap = None
     replay_at = 2 if closed else 1
     if params is not None:
@@ -245,7 +278,9 @@ def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficienc
                 cap = energy_limits(car_profile, speed, ds, mode, partial, closed, m, engine_efficiency,
                                       drag, ers_power_fraction)
                 timed_cap = np.where(speed >= params[0], cap, np.inf).tolist()
-                ice_lut = drive_lut(engine_efficiency=engine_efficiency, ers_mode=0).tolist()
+                ice_lut = combustion().tolist()
+                if len(ice_lut) != len(p_lut):
+                    raise ValueError("Power modes must use the same drive grid")
             elif not closed:
                 break
         if periodic_flying_lap:

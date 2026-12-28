@@ -12,6 +12,7 @@ import numpy as np
 import scipy
 
 from . import __version__, API_VERSION, CORE_VERSION
+from .core.contracts import EnergyPolicy, SpeedGrid
 from .core.qss import GRAVITY, solve_grid
 
 
@@ -48,7 +49,7 @@ def simulate(radius_m, *, vehicle, bank_rad=0.0, count=256, chicane=False):
     if chicane:
         k *= 1 + 0.85 * np.sin(4 * s / radius_m)
     z = np.zeros_like(s)
-    grid = dict(stations_m=s, length_m=math.tau * radius_m, kappa_h=k, kappa_v=z, grade_rad=z)
+    grid = SpeedGrid(s, math.tau * radius_m, k, z, z, z + bank_rad)
     return solve_grid(
         grid,
         vehicle,
@@ -66,10 +67,9 @@ def simulate(radius_m, *, vehicle, bank_rad=0.0, count=256, chicane=False):
         local_grip_scale=None,
         ers_power_fraction=0.0,
         periodic_flying_lap=True,
-        phi_in=z + bank_rad,
         drag_coefficient=0.0,
         activation=(z, z),
-        power_policy=(None, None, None),
+        power_policy=EnergyPolicy(),
         drive_lut=vehicle.drive,
         split_supported=False,
     )

@@ -9,6 +9,7 @@ import numpy as np
 
 from ..api import Circuit, optimize
 from ..benchmarks import ReferenceVehicle
+from ..core.contracts import EnergyPolicy
 from ..core.qss import solve_grid
 
 
@@ -112,7 +113,7 @@ class Scenario:
             phi_in=self.bank,
             drag_coefficient=r.drag_kg_m,
             activation=(off, off),
-            power_policy=(None, None, None),
+            power_policy=EnergyPolicy(),
             drive_lut=car.drive,
             split_supported=False,
             lateral_model=law,

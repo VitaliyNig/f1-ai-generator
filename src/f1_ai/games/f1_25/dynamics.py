@@ -89,6 +89,7 @@ def _maximum_filter1d_3(arr: np.ndarray, mode: str = 'wrap') -> np.ndarray:
     p = np.pad(x, 1, mode=pad_mode)
     return np.maximum(np.maximum(p[:-2], p[1:-1]), p[2:])
 
+from ...core.contracts import EnergyPolicy
 from ...core.qss import (
     GRAVITY, STEP_M, FZ_REF_N, MIN_FZ_GRAVITY_FRAC, ROLLING_RESISTANCE_COEFF,
     WHEEL_RADIUS_M, SPEED_LUT_MAX_MPS, DRIVE_STEPS_PER_MPS, SpeedSolution3D,
@@ -1673,7 +1674,7 @@ def solve_qss_3d(
         speed_cap_mps=speed_cap_mps, local_grip_scale=local_grip_scale,
         ers_power_fraction=ers_power_fraction, periodic_flying_lap=periodic_flying_lap,
         phi_in=bank, drag_coefficient=drag, activation=activation,
-        power_policy=(mode, params, _qss_ers_limits), drive_lut=drive_lut,
+        power_policy=EnergyPolicy(mode, params, _qss_ers_limits), drive_lut=drive_lut,
         split_supported=car_profile.supports_xmode, lateral_model=lateral_model,
     )
 
