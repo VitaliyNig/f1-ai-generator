@@ -48,6 +48,8 @@ The ZIP writer creates a separate temporary file beside the requested destinatio
 
 For ERP v3 the writer accepts contiguous local fragments with matching resource names and types. It reconstructs the index from the original, updates the permitted uncompressed and compressed sizes, payload offsets and format checksums, and copies unrelated packed streams unchanged. Verification reads the two inventories in lockstep. Every edited fragment is decoded and compared with the checked replacement. Reversing the allowed index changes must restore every original index byte. Unsupported storage layouts fail closed. No checksums here prove source authenticity.
 
+Both the input and the result must use stored (0x91) or Zstandard (0x11) fragments. A stored payload can itself start with a compression signature. The reader honours its storage flag. The writer also checks the supported AI and graphics resource versions, buffer flags and the per-resource sum of uncompressed `temp`, `tmp0` and `tmp1` sections. The offline budget is 200 MiB to leave margin in the 250 MiB pool. A nonstandard CrowdPlacement version generates a separate warning. Preserving that resource byte for byte does not establish that it loads correctly in the game.
+
 ## Python API
 
 ```python

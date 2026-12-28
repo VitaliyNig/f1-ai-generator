@@ -102,6 +102,12 @@ def parse_bxml(data: bytes) -> ET.Element:
 
 
 def _decompress_fragment(payload: bytes, uncompressed_size: int, comp: int) -> bytes:
+    if comp == 0x91:
+        if len(payload) != uncompressed_size:
+            raise ValueError("Invalid stored fragment size")
+        return payload
+    if comp == 0x11 and payload[:4] != ZSTD_MAGIC:
+        raise ValueError("Missing Zstandard frame for 0x11 fragment")
     if len(payload) == uncompressed_size and payload[:4] != ZSTD_MAGIC and comp != 1:
         return payload
     if payload[:4] == ZSTD_MAGIC or comp in (2, 3, 18):
@@ -109,7 +115,7 @@ def _decompress_fragment(payload: bytes, uncompressed_size: int, comp: int) -> b
         if len(out) != uncompressed_size:
             raise ValueError("Zstd fragment length mismatch")
         return out
-    if comp in (1, 16, 17):
+    if comp in (1, 16):
         # erptool create may end a type-1 fragment with Z_SYNC_FLUSH
         # rather than Z_FINISH. Such a resource still has a mandatory size
         # per fragment and an MD5 over all uncompressed fragments below.
@@ -173,6 +179,7 @@ def records(idx, *, editing=False):
         pos += nl
         tag = idx[pos:pos+16]
         kind = tag.split(b"\0", 1)[0].decode("ascii")
+        version, = struct.unpack_from("<I", idx, pos+16)
         pos += 20
         n = idx[pos]
         pos += 1
@@ -181,7 +188,7 @@ def records(idx, *, editing=False):
         names.add(rid)
         if pos+33*n+16 > len(idx):
             raise ValueError("Truncated ERP fragment directory")
-        if editing and (end != pos+33*n+16 or not name.endswith(b"\0") or not n
+        if editing and (end != pos+33*n+16 or name != rid.encode("utf-8")+b"\0" or not n
                         or tag != kind.encode("ascii").ljust(16, b"\0")):
             raise ValueError("Unsupported ERP entry layout for export")
         frags = []
@@ -194,7 +201,7 @@ def records(idx, *, editing=False):
             cursor += packed
             seen += 1
             pos += 33
-        yield dict(id=rid, type=kind, md5=idx[pos:pos+16].hex(), fragments=frags, checksum_at=pos)
+        yield dict(id=rid, type=kind, version=version, md5=idx[pos:pos+16].hex(), fragments=frags, checksum_at=pos)
         pos += 16
     if pos != len(idx) or (editing and seen != fragments):
         raise ValueError("ERP index size or fragment count mismatch")

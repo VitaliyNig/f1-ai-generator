@@ -108,7 +108,7 @@ class _Preview(io.BytesIO):
         return super().write(data)
 
 
-def _verify(source, path, erp, edits, metadata, signatures):
+def _verify(source, path, erp, edits, metadata, signatures, *, track_policy=False):
     with nullcontext(path) if isinstance(path, _Preview) else path.open("rb") as stream:
         _check_archive(stream)
         with zipfile.ZipFile(stream) as output:
@@ -126,6 +126,9 @@ def _verify(source, path, erp, edits, metadata, signatures):
             _metadata(output, metadata.get("manifest.json", _json(source, "manifest.json")))
             with source.open(erp) as original, output.open(erp) as candidate:
                 result = erp_writer.verify(original, candidate, edits)
+            if track_policy:
+                with output.open(erp) as candidate:
+                    result["erp_policy"] = erp_writer.track_policy(candidate)
         result["sha256"] = _sha(stream)
         result["size_bytes"] = stream.seek(0, 2)
     result.update(
@@ -181,6 +184,13 @@ def export(
             _members(archive)
             header, documents = _metadata(archive, manifest)
             with archive.open(erp) as member:
+                job.report["input_erp_policy"] = erp_writer.track_policy(member)
+            if job.report["input_erp_policy"]["unverified_crowd_versions"]:
+                job.report["warnings"].append(
+                    "A CrowdPlacement version differs from the reference set. The resource was preserved. "
+                    "Check compatibility separately before use."
+                )
+            with archive.open(erp) as member:
                 plan.controllers(member, game, align_controllers)
             settings = ers_plan.bind(job, game)
             report = plan.solve(repair_zones, progress)
@@ -208,7 +218,11 @@ def export(
             if progress:
                 progress(len(job.inputs), len(job.inputs), "Checking output and original")
             then = time.perf_counter()
-            details.update(_verify(archive, pending, erp, plan.resources, metadata, signatures), fuel=fuel)
+            details.update(
+                _verify(archive, pending, erp, plan.resources, metadata, signatures, track_policy=True), fuel=fuel
+            )
+            if details["erp_policy"]["codecs"] != report["input_erp_policy"]["codecs"]:
+                raise ValueError("ERP compression inventory changed")
         if _sha(stream) != job.package.input_sha256 or not os.path.samestat(os.fstat(stream.fileno()), path.stat()):
             raise ValueError("Original package changed during export")
         report["timing_s"]["verify"] = time.perf_counter() - then

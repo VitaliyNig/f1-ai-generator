@@ -17,7 +17,7 @@ def sha(path):
 
 class F125:
     game = "f1_25"
-    version = "0.5.0"
+    version = "0.5.1"
 
     def detect(self, directory):
         root = Path(directory)

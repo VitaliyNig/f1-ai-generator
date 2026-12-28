@@ -15,10 +15,10 @@ from compression import zstd
 from f1_ai import swofty_export as archive
 from f1_ai.games.f1_25 import ers_plan, fuel_merge, strategy
 from f1_ai.games.f1_25 import erp_writer as writer
-from f1_ai.games.f1_25.formats import read_erp_selected
+from f1_ai.games.f1_25.formats import _decompress_fragment, read_erp_selected
 
 
-def fixture():
+def fixture(*, swofty=False):
     """Two untouched resources around one edited, multi-fragment resource."""
     assets = [
         ("a", "Texture", [(0, b"raw preview bytes")]),
@@ -31,7 +31,9 @@ def fixture():
         name = key.encode() + b"\0"
         row = bytearray(struct.pack("<H", len(name)) + name + struct.pack("<16sIB", tag.encode(), 1, len(parts)))
         for compression, raw in parts:
-            blob = {1: zlib.compress, 17: zstd.compress, 0: bytes}[compression](raw)
+            if swofty and compression in (0, 1):
+                compression = 0x91
+            blob = {1: zlib.compress, 17: zstd.compress, 0: bytes, 0x91: bytes}[compression](raw)
             row.extend(struct.pack("<4sQQIBQ", b"temp", len(data), len(raw), 16, compression, len(blob)))
             data.extend(blob)
         row.extend(hashlib.md5(b"".join(raw for _, raw in parts)).digest())
@@ -87,6 +89,40 @@ class StreamExport(unittest.TestCase):
             damaged[pos] ^= 1
             with self.subTest(pos=pos), self.assertRaises(ValueError):
                 writer.verify(io.BytesIO(original), io.BytesIO(damaged), changes())
+
+    def test_swofty_codecs_versions_and_temporary_sections(self):
+        raw = fixture(swofty=True)
+        result = io.BytesIO()
+        stats = writer.track_policy(io.BytesIO(raw))
+        self.assertEqual(stats["codecs"], {"stored": 3, "zstd": 2})
+        self.assertEqual(stats["max_temp_bytes"], 400)
+        # A stored fragment may legitimately start with the zstd magic.
+        marker = b"\x28\xb5\x2f\xfd" + b"stored"
+        with self.assertRaisesRegex(ValueError, "Zstandard frame"):
+            _decompress_fragment(b"raw", 3, 0x11)
+        with self.assertRaisesRegex(ValueError, "Invalid stored"):
+            _decompress_fragment(marker, len(marker) + 1, 0x91)
+        before = changes()["track"]
+        change = {"track": writer.Replacement("TM", before.original, (before.updated[0], marker, b"third"))}
+        writer.write(io.BytesIO(raw), result, change)
+        result.seek(0)
+        checked = writer.track_policy(result)
+        self.assertEqual(checked["codecs"], stats["codecs"])
+        self.assertEqual(checked["max_temp_bytes"], len(before.updated[0]) + len(marker) + 5)
+        result.seek(0)
+        writer.verify(io.BytesIO(raw), result, change)
+        with self.assertRaisesRegex(ValueError, "Swofty-compatible"):
+            writer.track_policy(io.BytesIO(fixture()))
+        broken = bytearray(raw)
+        struct.pack_into("<I", broken, raw.index(b"TM" + b"\x00" * 14) + 16, 2)
+        with self.assertRaisesRegex(ValueError, "resource version"):
+            writer.track_policy(io.BytesIO(broken))
+        second = raw.index(b"temp", raw.index(b"temp") + 4)
+        for size, text in ((writer.TEMP_LIMIT, "250 MiB"), (writer.TEMP_BUDGET, "200 MiB")):
+            broken = bytearray(raw)
+            struct.pack_into("<Q", broken, second + 12, size)
+            with self.assertRaisesRegex(ValueError, text):
+                writer.track_policy(io.BytesIO(broken))
 
     def test_rejects_bad_offsets_ownership_and_layout(self):
         raw = fixture()
