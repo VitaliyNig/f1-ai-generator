@@ -9,6 +9,7 @@ GAMES = {
         title="F1 25",
         status="experimental",
         classes=CLASSES,
+        recorded_telemetry=("aligned-si/1", "ai-5m-median/1", "qualifying-paired/1"),
         wing_options=("very_low", "low", "medium", "high", "very_high"),
     ),
 }

@@ -76,7 +76,7 @@ def shareable(data):
             "export",
             "telemetry",
             "experiment",
-            "calibrate",
+            "qualifying",
         ),
         "status": ("Passed", "Failed", "Rejected", "Review", "Inconclusive", "Cancelled"),
         "error_type": (

@@ -19,7 +19,7 @@ Open the local Windows preview by starting `f1-ai.exe` without arguments. Keep i
 | Race strategy | Use measured clocks to calculate fuel, tyre and energy tables. Verify curve units and row choices. Full roster includes auxiliary classes and safety vehicles where supported. |
 | Corridor line | Fits an experimental minimum-curvature trajectory without game data. |
 | Racing line | Select auto, CasADi with IPOPT or the fallback. Inspect the continuous solution, optional transfer into native gates, lap estimates, convergence, checks and unsupported contacts. No candidate can overwrite a package. |
-| Telemetry | Choose one aligned CSV and a saved profile JSON. Select the corresponding vehicle. Unsynchronized or otherwise incomparable sessions cannot certify a model. |
+| Telemetry | Select a saved profile, a vehicle and the [CSV format](TELEMETRY.md). Use aligned for one SI lap or ai for a recorded cohort in km/h. Optionally add an independent session and test a constant offset. Inspect both graphs and the validation changes under Checks. Paired qualifying replay uses the CLI. |
 | Compare versions | Select two compatible benchmark JSON files. Differences are shown per case. |
 | Package export | The default performs an in-memory dry run. The package source, controller binding and repair switches determine which changes are permitted. Review [the export contract](EXPORT.md) before enabling writes. |
 

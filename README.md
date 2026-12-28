@@ -44,6 +44,7 @@ Use new output filenames. Keep full reports local. For a support request use `--
 | F1 25 Steam 1.27, executable SHA-256 `46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389` | ERP v3, BXML and VP input, F1 2025, F1 2026 and F2 2025 handling, QSS, pit and qualifying ERS analysis, native fragment generation, measured TRN, granular fuel, tyres and ERS |
 | Other executable or missing handling assets | Package inspection only. Vehicle analysis fails closed |
 | [Offline export](docs/EXPORT.md) | Experimental for supported full-roster packages with an existing line and measured surface |
+| [Recorded telemetry](docs/TELEMETRY.md) | Aligned lap, recorded AI cohort, held-out error and offline paired qualifying observations |
 | Full TRN certification, in-game validation, future games | Unavailable |
 
 [User guide](docs/USAGE.md) · [API and architecture](ARCHITECTURE.md) · [Models](docs/MODELS.md) · [Benchmarks](BENCHMARKS.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)

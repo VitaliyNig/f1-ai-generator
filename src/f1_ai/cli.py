@@ -50,7 +50,31 @@ def revision():
 def load(path):
     if path.stat().st_size > 64 << 20:
         raise ValueError("Report exceeds 64 MiB")
-    return json.loads(path.read_bytes())
+
+    def unique(items):
+        data = {}
+        for key, value in items:
+            if key in data:
+                raise ValueError("Duplicate JSON field")
+            data[key] = value
+        return data
+
+    def finite(text):
+        import math
+
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValueError("Nonfinite JSON number")
+        return value
+
+    with path.open("rb") as stream:
+        raw = stream.read((64 << 20) + 1)
+    if len(raw) > 64 << 20:
+        raise ValueError("Report exceeds 64 MiB")
+    result = json.loads(raw, object_pairs_hook=unique, parse_constant=finite, parse_float=finite)
+    if not isinstance(result, dict):
+        raise ValueError("Expected a JSON report object")
+    return result
 
 
 def execute(args, *, progress=None):
@@ -62,7 +86,13 @@ def execute(args, *, progress=None):
     if op == "compare":
         return benchmarks.compare(load(args.before), load(args.after))
     if op == "telemetry":
-        return benchmarks.telemetry(args.csv, load(args.report), args.car)
+        from .observations import telemetry
+
+        return telemetry(args, load(args.report), progress=progress)
+    if op == "qualifying":
+        from .observations import qualifying
+
+        return qualifying(args, progress=progress)
     if op == "games":
         return dict(games=list(GAMES.values()))
     game = adapter(args.game_id)
@@ -275,6 +305,21 @@ def parser(parser_class=argparse.ArgumentParser):
     t.add_argument("csv", type=Path)
     t.add_argument("report", type=Path)
     t.add_argument("--car", required=True)
+    t.add_argument("--format", choices=("aligned", "ai"), default="aligned")
+    t.add_argument("--additional", type=Path, action="append", default=[], help="Additional AI training CSV")
+    t.add_argument("--validation", type=Path, action="append", default=[], help="Independent AI session CSV")
+    t.add_argument("--calibrate", action="store_true", help="Evaluate a constant speed offset on held-out sessions")
+    pace = add("qualifying")
+    for flag in ("--baseline-run", "--candidate-run"):
+        pace.add_argument(flag, nargs=2, action="append", type=Path, required=True, metavar=("CAPTURE", "CONTEXT"))
+    pace.add_argument("--track", required=True, help="Track ID in all capture declarations")
+    pace.add_argument("--length-m", type=float, required=True)
+    pace.add_argument(
+        "--class", dest="category", required=True, choices=("f1_2025", "f1_2026", "f2_2024", "f2_2025", "f2_2026")
+    )
+    pace.add_argument("--finish-plane", type=Path)
+    pace.add_argument("--segments", type=Path, help="Optional common corner sections receipt")
+    pace.add_argument("--predicted-gain", type=float, help="Estimated gain in seconds")
     return cli
 
 
@@ -295,8 +340,29 @@ def summary(data):
             "stations_m",
             "original_m",
             "candidate_m",
+            "samples_m",
+            "measured_mps",
+            "predicted_mps",
+            "traces",
+            "evidence",
         )
     }
+    if "evidence" in data:
+        info = data["evidence"]
+        small["evidence"] = {
+            k: info[k]
+            for k in (
+                "status",
+                "reasons",
+                "gain_s",
+                "paired_drivers",
+                "repeat_spread_s",
+                "faster_drivers",
+                "slower_drivers",
+                "paired_sign_p",
+            )
+            if k in info
+        }
     if "solver" in data and "candidate_m" in data:
         for key in (
             "metrics",

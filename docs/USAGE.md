@@ -11,6 +11,7 @@ A ZIP must contain root-level metadata files named swofty.json and manifest.json
 - [`trajectory`](TRAJECTORY.md) evaluates a measured three-dimensional OCP using the installed fleet. Add `--transfer` for the native gate and BXML review. The JSON separates solver convergence, the selected gate edits and whole-lap quality.
 - `optimize` returns the imported and minimum-curvature candidate lines in metres. It does not apply offsets to a track. The candidate still needs TRN, tyre, white-line, opponent and connector checks.
 - `telemetry lap.csv lap.json --car f1_2026_vehicle_package/ferrari` expects distance_m,speed_mps, strictly increasing distances, one lap, SI and matching origin. MAE and RMSE are sample weighted. Align conditions separately. No live capture is started.
+- `telemetry training.csv lap.json --car f1_2026_vehicle_package/ferrari --format ai --validation other.csv --calibrate` reports five-metre bin residuals and checks a training offset on a distinct session. This comparison uses the opposite sign, observed minus model. See [recorded telemetry](TELEMETRY.md) for recording columns, caveats and `qualifying` packet replay.
 - `benchmark --out baseline.json` and `compare baseline.json candidate.json` operate on synthetic reports. Use identical machines and versions.
 
 ### Native brake settings and VP clocks

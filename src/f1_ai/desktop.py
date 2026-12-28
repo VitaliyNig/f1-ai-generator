@@ -75,7 +75,7 @@ ACTIONS = {
     "telemetry": Action(
         "Telemetry",
         "Compare telemetry",
-        "Compare one aligned CSV lap in metres and m/s against a saved speed report.",
+        "Compare an aligned lap or a recorded AI cohort against one saved speed profile.",
         ("csv", "report"),
     ),
     "benchmark": Action(
@@ -175,6 +175,17 @@ def command(operation, fields):
         if not fields.get("car"):
             raise ValueError("Choose a vehicle from a speed profile report.")
         option("car")
+        if fields.get("format", "aligned") == "ai":
+            argv.extend(("--format", "ai"))
+            validation = str(fields.get("validation", "")).strip()
+            if validation:
+                path = Path(validation).expanduser().absolute()
+                if not path.is_file():
+                    raise ValueError("Select an existing validation recording.")
+                argv.extend(("--validation", str(path)))
+            elif fields.get("calibrate"):
+                raise ValueError("Choose a different session to evaluate the offset.")
+            toggle("calibrate")
     return argv
 
 

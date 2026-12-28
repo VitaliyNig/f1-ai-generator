@@ -31,10 +31,14 @@ def fresh_path(destination, *, game=None):
 def preflight(args):
     """Check all targets before solving or writing any of them."""
     targets = set()
-    for field in ("package", "before", "after", "csv", "report", "cancel_file"):
+    for field in ("package", "before", "after", "csv", "report", "cancel_file", "segments", "finish_plane"):
         value = getattr(args, field, None)
         if value is not None:
             targets.add(value.resolve())
+    for field in ("additional", "validation", "baseline_run", "candidate_run"):
+        for item in getattr(args, field, ()):
+            for path in item if isinstance(item, list) else (item,):
+                targets.add(path.resolve())
     for field in ("out", "diagnostics", "destination", "directory"):
         value = getattr(args, field, None)
         if value is None:

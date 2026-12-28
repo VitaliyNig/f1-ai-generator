@@ -17,7 +17,7 @@ def sha(path):
 
 class F125:
     game = "f1_25"
-    version = "0.6.0"
+    version = "0.7.0"
 
     def detect(self, directory):
         root = Path(directory)
@@ -36,7 +36,8 @@ class F125:
                     capabilities.extend(("export", "trajectory"))
         return GameBuild(self.game, "1.27" if known else "unknown", digest, self.version,
                          tuple(capabilities), classes if known else (), "ERP3/BXML",
-                         "vp-1.27.1" if known else "none", "qss3d-1", "season-pack-1")
+                         "vp-1.27.1" if known else "none", "qss3d-1", "season-pack-1",
+                         telemetry="recorded-qualifying/1" if known else None)
 
     def fleet(self, directory, classes):
         from . import dynamics as vd

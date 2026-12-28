@@ -1,9 +1,7 @@
 """Analytical and synthetic cases, plus aligned comparisons in SI units."""
-import csv
 from dataclasses import dataclass
 import hashlib
 import math
-from pathlib import Path
 import platform
 import time
 
@@ -118,20 +116,6 @@ def compare(before, after):
 
 
 def telemetry(csv_path, report, car):
-    path = Path(csv_path)
-    if path.stat().st_size > 16 << 20:
-        raise ValueError("Telemetry larger than 16 MiB")
-    with path.open(encoding="utf-8-sig", newline="") as file:
-        reader = csv.DictReader(file)
-        rows = np.array([(float(r["distance_m"]), float(r["speed_mps"])) for r in reader])
-    if len(rows) < 2 or not np.isfinite(rows).all() or (rows < 0.).any() or (np.diff(rows[:, 0]) <= 0.).any():
-        raise ValueError("Provide one strictly increasing lap in SI units")
-    s, observed = rows.T
-    if s[-1] > report["length_m"] or s[0] < report["stations_m"][0]:
-        raise ValueError("Observation outside model domain")
-    model = report["profiles"][car]["speed_mps"]
-    predicted = np.interp(s, report["stations_m"]+[report["length_m"]], model+[model[0]])
-    err = predicted-observed
-    return dict(samples=len(s), mae_mps=float(abs(err).mean()), rmse_mps=float(np.sqrt((err**2).mean())),
-                max_error_mps=float(abs(err).max()), status="Inconclusive",
-                scope="Caller-aligned distances. Session, vehicle and conditions need independent review.")
+    """Compatibility entry point for an aligned one-lap SI capture."""
+    from .observations import aligned
+    return aligned(csv_path, report, car)

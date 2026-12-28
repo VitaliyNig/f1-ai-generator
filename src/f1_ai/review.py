@@ -118,6 +118,21 @@ def charts(data, car):
                 {"Measured": data["measured_mps"], "Predicted": data["predicted_mps"]},
             )
         )
+    for kind, trace in data.get("traces", {}).items():
+        series = {"Observed − model": trace["residual_kmh"]}
+        fit = data.get("calibration", {})
+        if kind == "validation" and fit.get("feasible"):
+            series["After offset"] = [v - 3.6 * fit["offset_mps"] for v in trace["residual_kmh"]]
+        result.append(
+            Chart(
+                "Training error" if kind == "train" else "Validation error",
+                "Bin start in m",
+                "km/h",
+                trace["bin_start_m"],
+                series,
+                "One median per observed 5 m bin. Positive values mean faster recorded AI.",
+            )
+        )
     return result
 
 
@@ -208,6 +223,29 @@ def review_rows(data):
         yield ("Review", "Notice", message)
     if "scope" in data:
         yield ("Info", "Scope", data["scope"])
+    for name in ("train", "validation"):
+        row = data.get(name)
+        if isinstance(row, dict) and "mae_kmh" in row:
+            yield (
+                "Info",
+                "Training" if name == "train" else "Validation",
+                f"{row['sessions']} sessions, {row['clean_laps']} laps, "
+                f"{row['observed_bins']}/{row['total_bins']} bins   /   MAE {row['mae_kmh']:.3f} km/h",
+            )
+    if isinstance(data.get("calibration"), dict) and "validation_before" in data["calibration"]:
+        fit = data["calibration"]
+        yield ("Info", "Training offset", f"{fit['offset_mps']:+.3f} m/s   /   Diagnostic only, never applied")
+        if fit["feasible"]:
+            for key, label in (("mae_mps", "MAE"), ("rmse_mps", "RMSE")):
+                before = fit["validation_before"][key]
+                after = fit["validation_after"][key]
+                yield (
+                    "Review" if after > before else "Info",
+                    "Validation " + label,
+                    f"{before:.3f} → {after:.3f} m/s   /   Δ {after - before:+.3f} m/s",
+                )
+        else:
+            yield ("Rejected", "Offset", "Offset would imply negative speed on the selected profile.")
     for resource in data.get("missing", []):
         yield ("Missing", "Resource", resource)
     for check, value in data.get("checks", {}).items():

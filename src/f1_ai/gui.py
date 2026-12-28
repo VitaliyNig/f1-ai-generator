@@ -516,7 +516,7 @@ class Window:
         ctrl.pack(fill="x", pady=3)
         self.controls[key] = ctrl
 
-    def _output(self, key, title):
+    def _output(self, key, title, *, open_csv=False):
         self._heading(title)
         row = box(self.form)
         row.pack(fill="x", pady=3)
@@ -525,12 +525,16 @@ class Window:
 
         def choose():
             package = key == "destination"
-            path = filedialog.asksaveasfilename(
-                parent=self.root,
-                confirmoverwrite=False,
-                title="Choose a new ZIP filename" if package else "Name a new folder for the fragments",
-                defaultextension=".zip" if package else "",
-                filetypes=[("Track ZIP", "*.zip")] if package else [("New folder", "*")],
+            path = (
+                filedialog.askopenfilename(parent=self.root, title=title, filetypes=[("Recorded AI", "*.csv")])
+                if open_csv
+                else filedialog.asksaveasfilename(
+                    parent=self.root,
+                    confirmoverwrite=False,
+                    title="Choose a new ZIP filename" if package else "Name a new folder for the fragments",
+                    defaultextension=".zip" if package else "",
+                    filetypes=[("Track ZIP", "*.zip")] if package else [("New folder", "*")],
+                )
             )
             if path:
                 var.set(path)
@@ -613,11 +617,19 @@ class Window:
                 note = "Verification only. Inputs up to 2 GiB can be checked in memory."
             label(self.form, note, fg=ORANGE, wraplength=265, font=SMALL).pack(fill="x", pady=6)
         elif op == "telemetry":
+            self._option("format", "CSV format", "aligned", ("aligned", "ai"), True)
             self._heading("Profile vehicle")
             pick = combo(self.form, self.variable("car"), (), width=15)
             pick.pack(fill="x")
             self.controls["car"] = pick
             self._telemetry_choices()
+            if self.variable("format").get() == "ai":
+                self._output("validation", "Validation CSV (optional)", open_csv=True)
+                self._check("calibrate", "Test offset on validation session")
+                note = "AI cohort in km/h. A separate recorded session is required to test the offset. No changes are applied."
+            else:
+                note = "Aligned lap in metres and m/s. Use distance_m and speed_mps columns."
+            label(self.form, note, fg=MUTED, wraplength=265, font=SMALL).pack(fill="x", pady=6)
         else:
             self._heading("Output")
             label(
