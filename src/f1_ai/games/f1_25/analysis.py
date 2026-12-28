@@ -1,0 +1,116 @@
+"""Read-only racing-line analysis. Native package output remains disabled."""
+import numpy as np
+
+from ...api import Circuit, optimize
+from . import dynamics as vd, pit
+from .ers_binding import for_manifest
+
+
+def route(root):
+    gates = {int(g.get("id")): g for g in root.find("gates")}
+    links = {int(q.get("id")): q for q in root.find("links")}
+    if len(gates) != len(root.find("gates")) or len(links) != len(root.find("links")):
+        raise ValueError("Duplicate gate or link ID")
+    main, = [r for r in root.find("routes") if r.get("type") == "track"]
+    first, last = int(main.get("from_link")), int(main.get("to_link"))
+    if not 4 <= last - first + 1 <= min(len(links), 10000):
+        raise ValueError("Invalid main route length")
+    edges = [links[i] for i in range(first, last+1)]
+    if any(edge.get("from_gate") != edges[i-1].get("to_gate") for i, edge in enumerate(edges)):
+        raise ValueError("Main route is disconnected")
+    selected = [gates[int(edge.get("to_gate"))] for edge in edges]
+    if len(set(selected)) != len(selected):
+        raise ValueError("Repeated main gate")
+    points, normals, left, right, lane = [], [], [], [], []
+    for gate in selected:
+        points.append([float(gate.find("position").get(c)) for c in "xyz"])
+        normals.append([float(gate.find("normal").get(c)) for c in "xyz"])
+        marks = {w.get("type"): float(w.get("length")) for w in gate.find("waypoints")}
+        left.append(-marks["left_racing_limit"])
+        right.append(marks["right_racing_limit"])
+        lane.append(marks["racing_line"])
+    n = np.asarray(normals)
+    p = np.asarray(points)
+    width = np.linalg.norm(n, axis=1)
+    if not np.all(np.isfinite(width) & (width > .95) & (width < 1.05)):
+        raise ValueError("Invalid gate normals")
+    racing = p + n*np.asarray(lane)[:, None]
+    steps = np.linalg.norm(np.roll(racing, -1, axis=0)-racing, axis=1)
+    if not np.isfinite(steps).all() or steps.sum() > 50000 or steps.min() < .01:
+        raise ValueError("Invalid or oversized racing line")
+    return racing, Circuit(p, n / width[:, None], width*left, width*right)
+
+
+def main_grid(package):
+    if "AISplineData" not in package.roots:
+        raise ValueError("Missing AISplineData for racing line")
+    root = package.roots["AISplineData"]
+    route(root)
+    return vd.sample_track_grid_5m(root)
+
+
+def candidate(package):
+    original, circuit = route(package.roots["AISplineData"])
+    return dict(original_m=original.tolist(), candidate_m=optimize(circuit).tolist(),
+                warnings=["Experimental corridor candidate. TRN, pit connections and wheel support unverified."])
+
+
+def braking(solution):
+    acceleration = solution.longitudinal_accel_mps2
+    mask = acceleration < -1.
+    starts = np.flatnonzero(mask & ~np.r_[False, mask[:-1]])
+    stops = np.flatnonzero(mask & ~np.r_[mask[1:], False])
+    return [dict(start_m=float(solution.stations_m[i]), end_m=float(solution.stations_m[j+1]),
+                 peak_mps2=float(-acceleration[i:j+1].min())) for i, j in zip(starts, stops)]
+
+
+def profiles(package, fleet, *, fuel_kg=0., grip=1., pressure=None, wing=None,
+             team=None, qualifying=False, pit_speeds=None):
+    m = package.manifest
+    grid = main_grid(package)
+    params = {r["path"]: r["value"] for r in m["activation"]["track_overrides"]}
+    warnings = ["Diagnostic QSS only. No TRN contact certification or active aero zones.",
+                "Deceleration intervals below -1 m/s² exclude the seam and are not native brake markers."]
+    if pressure is None:
+        if "barometricReferencePressure" not in params:
+            warnings.append("Pressure unavailable. Using reference pressure ratio 1.0.")
+        pressure = float(params.get("barometricReferencePressure", 1.))
+    if wing is None:
+        if "downForceLevel" not in params:
+            warnings.append("Wing setting unavailable. Using medium.")
+        wing = params.get("downForceLevel", "medium")
+    if wing not in vd.DOWNFORCE_LEVELS:
+        raise ValueError("Invalid wing preset")
+    geometry = pit.route(package) if pit_speeds else None
+    if pit_speeds:
+        warnings.append("Pit speed inputs supplied by caller in m/s. Limiter checked only at 5 m stations.")
+    conditions = dict(fuel_kg=fuel_kg, grip_scale=grip, barometric_pressure=pressure, initial_ers_fraction=1.)
+    sources = {(group, c.car): c.vtf_binary_sha256 for group, cars in fleet.items() for c in cars}
+    result = {}
+    for group, cars in vd.peloton_for_track(fleet, m["track_code"], for_manifest(m)).items():
+        for car in cars:
+            if team and car.car != team:
+                continue
+            if fuel_kg > car.fuel_capacity_kg:
+                raise ValueError("Fuel exceeds VTF capacity")
+            energy = None
+            if qualifying:
+                setup = vd.ai_wing_setup(group, wing)
+                angles = (setup.front_wing, setup.rear_wing)
+                budget, sol = vd._qualifying_team_lap(grid, car, angles, None, None, conditions, return_solution=True)
+                energy = budget["ers"]
+            else:
+                sol = vd.solve_qss_3d(grid, car, wing, grip_scale=grip, fuel_kg=fuel_kg,
+                                      barometric_pressure=pressure, periodic_flying_lap=True)
+            if not (sol.cycle_residual_mps < 1e-5 and np.isfinite(sol.lap_time_s)
+                    and np.all(sol.speed_mps > 0) and np.all(sol.normal_load_n > 0)):
+                raise ValueError("Invalid QSS output or non-converged flying lap")
+            pit_report = None if geometry is None else pit.solve(geometry, car, wing, fuel_kg, grip, *pit_speeds)
+            result[group+"/"+car.car] = dict(pit=pit_report, lap_s=sol.lap_time_s, speed_mps=sol.speed_mps.tolist(),
+                load_n=sol.normal_load_n.tolist(), braking=braking(sol), residual_mps=sol.cycle_residual_mps,
+                vtf_sha256=sources[group, car.car], energy=energy)
+    if not result:
+        raise ValueError("No matching VTF team")
+    return dict(profiles=result, settings=dict(**conditions, wing=wing, qualifying=qualifying, pit_speeds=pit_speeds),
+                stations_m=grid["stations_m"].tolist(), length_m=grid["length_m"],
+                points_m=grid["points_xyz"].tolist(), warnings=warnings)
