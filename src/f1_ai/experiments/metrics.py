@@ -103,6 +103,31 @@ def _smooth_speed(stations, clock):
     return window(stations) / window(clock)
 
 
+def speed_traces(stations, observed, models):
+    """Mean signed speed residual per ten intervals, keeping the final partial bin."""
+    s = np.asarray(stations, float)
+    ix = np.arange(0, len(s) - 1, 10)
+    if s.ndim != 1 or not ix.size or not np.isfinite(s).all() or np.any(np.diff(s) <= 0):
+        raise ValueError("Invalid trace axis")
+    lengths = np.diff(np.r_[ix, len(s) - 1])
+
+    def group(x):
+        return np.add.reduceat(x, ix) / lengths
+
+    def speeds(clock):
+        t = np.asarray(clock, float)
+        if t.shape != s.shape or not np.isfinite(t).all() or np.any(np.diff(t) <= 0):
+            raise ValueError("Invalid trace clock")
+        return _smooth_speed(s, t)
+
+    base = speeds(observed)
+    return dict(
+        stations_m=group((s[:-1] + s[1:]) * 0.5).tolist(),
+        intervals_per_bin=10,
+        errors_mps={key: group(speeds(values) - base).tolist() for key, values in models.items()},
+    )
+
+
 def _corners(mid, velocities, windows):
     observed, generated = velocities
     delta = generated - observed

@@ -627,6 +627,30 @@ class Window:
             else:
                 note = "Verification only. Inputs up to 2 GiB can be checked in memory."
             label(self.form, note, fg=ORANGE, wraplength=265, font=SMALL).pack(fill="x", pady=6)
+        elif op == "native-reference":
+            self._heading("Installed data")
+            choices = ("Eight tracks", "All tracks", *GAMES[self.game_id.get()]["reference_layouts"])
+            self._option("reference_track", "Layout", "Eight tracks", choices, True)
+            self._option("repeats", "QSS repeats", "3", ("3", "5", "10", "20"))
+            self._check("all_teams", "All 22 race vehicles", True)
+            self._check("include_partial", "Review partial 3D surfaces")
+            track = self.variable("reference_track").get()
+            count = {"All tracks": len(choices) - 2, "Eight tracks": 8}.get(track, 1)
+            total = count * (22 if self.variable("all_teams").get() else 5)
+            label(
+                self.form,
+                f"{total} vehicle and layout pairs. Each includes two compounds and three force models. Large runs can take tens of minutes.",
+                fg=MUTED,
+                wraplength=265,
+                font=SMALL,
+            ).pack(fill="x", pady=6)
+            label(
+                self.form,
+                "Missing surfaces and unmatched inputs stay separate. Check the report before drawing conclusions.",
+                fg=ORANGE,
+                wraplength=265,
+                font=SMALL,
+            ).pack(fill="x", pady=4)
         elif op == "experiment":
             self._option("model", "Lateral force", DEFAULT_LATERAL, LATERAL_IDS)
             self._option("repeats", "Timed runs", "3", ("3", "5", "10", "20"))
@@ -844,7 +868,8 @@ class Window:
             )
         tab = (
             "Checks"
-            if data.get("error") or name in ("detect", "benchmark", "experiment", "compare", "export")
+            if data.get("error")
+            or name in ("detect", "benchmark", "experiment", "compare", "export", "native-reference")
             else (
                 "Graphs"
                 if self.views and name not in ("optimize", "trajectory")

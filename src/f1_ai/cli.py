@@ -115,6 +115,7 @@ def execute(args, *, progress=None):
             all_teams=args.all_teams,
             repeats=args.repeats,
             include_partial=args.include_partial,
+            plot_data=args.plot_data,
             progress=progress,
         )
     if op == "trajectory":
@@ -253,7 +254,7 @@ def parser(parser_class=argparse.ArgumentParser):
             "export",
         ):
             command.add_argument("--game-id", default="f1_25", help="Select an ID from the games command")
-        if name in ("inspect", "validate", "generate", "strategy", "export"):
+        if name in ("inspect", "validate", "generate", "strategy", "export", "native-reference"):
             command.add_argument("--plot-data", action="store_true", help="Include local route and VP plot data")
         return command
 

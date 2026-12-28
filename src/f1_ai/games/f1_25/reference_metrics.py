@@ -8,7 +8,7 @@ import time
 import numpy as np
 
 from ...core.models import lateral_law
-from ...experiments.metrics import errors, residuals, clock_error, motion
+from ...experiments.metrics import errors, residuals, clock_error, motion, speed_traces
 from . import dynamics, native, strategy_job, strategy_data, synthesis, vp_times as vp
 
 LAWS = ("reference/1", "projected/1", "bounded/1")
@@ -256,7 +256,7 @@ def qss(layout, car, params, axis, model, repeats):
     )
 
 
-def anchors(layout, car, source, result, repeats):
+def anchors(layout, car, source, result, repeats, *, plot_data=False):
     obs = source[0][2]
     gen = result[0][2]
     grid = layout.conditions.grids[0]
@@ -273,11 +273,15 @@ def anchors(layout, car, source, result, repeats):
         def compare(clock):
             return motion(axis, reference, clock, curvature, sectors=layout.sectors, corners=layout.corners)
 
+        traces = {"production": gen[i][1]}
         scores = {"production": compare(gen[i][1])}
         for model in LAWS:
             clock, run = qss(layout, car, params, axis, model, repeats)
             scores[model] = dict(**compare(clock), run=run)
+            traces[model] = clock
         panels[label] = dict(
             row=i, header=header, physics=params, installed_end_s=float(reference[-1]), models=scores
         )
+        if plot_data:
+            panels[label]["trace"] = speed_traces(axis, reference, traces)
     return dict(axis=meta, conditions=panels)

@@ -90,6 +90,12 @@ ACTIONS = {
         "Measure one lateral force model on synthetic circuits and analytical controls. Save JSON to compare.",
         (),
     ),
+    "native-reference": Action(
+        "Installed references",
+        "Compare tracks",
+        "Compare brakes, speeds and strategies with installed tables. No game launch or output package.",
+        ("game",),
+    ),
     "compare": Action(
         "Compare versions",
         "Compare results",
@@ -120,7 +126,7 @@ def command(operation, fields):
         if game not in GAMES:
             raise ValueError("Choose a supported game.")
         argv.extend(("--game-id", game))
-    if operation in ("inspect", "validate", "generate", "strategy", "export"):
+    if operation in ("inspect", "validate", "generate", "strategy", "export", "native-reference"):
         argv.append("--plot-data")
 
     def option(field):
@@ -144,7 +150,18 @@ def command(operation, fields):
         if fields.get("wing") not in (None, "", "Configured"):
             option("wing")
 
-    if operation == "experiment":
+    if operation == "native-reference":
+        track = fields.get("reference_track", "Eight tracks")
+        if track == "All tracks":
+            argv.append("--all-tracks")
+        elif track != "Eight tracks":
+            if track not in GAMES[game]["reference_layouts"]:
+                raise ValueError("Choose a registered circuit.")
+            argv.extend(("--track", track))
+        toggle("include_partial")
+        toggle("all_teams")
+        option("repeats")
+    elif operation == "experiment":
         option("model")
         option("repeats")
     elif operation == "profiles":

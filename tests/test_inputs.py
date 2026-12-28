@@ -109,6 +109,8 @@ class InputTests(unittest.TestCase):
     def test_regression(self):
         before, after = benchmark(), benchmark()
         self.assertEqual(compare(before, after)["status"], "Passed")
+        from f1_ai.review import review_rows
+        self.assertIn("Review", [x[0] for x in review_rows(compare(before, after))])
         after["cases"]["fast"]["lap_s"] += .001
         self.assertEqual(compare(before, after)["status"], "Failed")
         del after["cases"]["bank"]

@@ -21,11 +21,96 @@ class Chart:
 
 
 def vehicle_rows(data):
+    if data.get("schema") == "installed-references/1":
+        return {
+            code + " / " + key.replace("_vehicle_package", ""): row
+            for code, t in data["circuits"].items()
+            for key, row in t["results"].items()
+        }
     return data.get("profiles") or data.get("vehicles") or {}
+
+
+def _reference_graphs(row):
+    charts = []
+    for condition, anchor in row.get("anchors", {}).get("conditions", {}).items():
+        trace = anchor.get("trace")
+        if not trace:
+            continue
+        x = trace["stations_m"]
+        values = trace["errors_mps"]
+        baseline = values["reference/1"]
+        charts.append(
+            Chart(
+                "Speed gap / " + condition,
+                "Distance in m",
+                "m/s",
+                x,
+                {"VP": values["production"], "QSS": baseline, "Bounded": values["bounded/1"]},
+                "Generated minus installed. Each point averages up to ten intervals.",
+            )
+        )
+        changes = {
+            name: [a - b for a, b in zip(values[key], baseline, strict=True)]
+            for name, key in (("Projected", "projected/1"), ("Bounded", "bounded/1"))
+        }
+        charts.append(
+            Chart(
+                "Law effect / " + condition,
+                "Distance in m",
+                "m/s",
+                x,
+                changes,
+                "Change from reference QSS on the same road, car and compound.",
+            )
+        )
+    return charts
+
+
+def _reference_checks(data):
+    yield ("Info", "Scope", "Local table comparison only. Live driving remains untested.")
+    if not data["transfer_complete"]:
+        yield ("Review", "Transfer", "Incomplete cross-validation. No offset has been applied.")
+    for code, track in data["circuits"].items():
+        if track.get("panel") == "partial":
+            gaps = sum(len(g["missing_indices"]) for g in track["surface"].values())
+            yield ("Review", code, f"{gaps} missing 3D surface observations. Separate partial panel.")
+        if track.get("reason"):
+            yield (track["status"], code, track["reason"])
+        for key, row in track["results"].items():
+            if row["status"] == "Not Tested":
+                continue
+            car = key.replace("_vehicle_package", "")
+            notes = list(row.get("reasons", []))
+            if row.get("reason"):
+                notes.append(row["reason"])
+            if "anchors" in row:
+                params = row["anchors"]["conditions"]
+                for label in ("slicks", "wets"):
+                    pilot = params[label]["models"]["production"]
+                    notes.append(f"{label} MAE {pilot['speed_mps']['mae']:.3f} m/s")
+            yield (row["status"], code, car + "    /    " + "    /    ".join(notes))
+            if "clocks" in row:
+                pit = row["clocks"]["pit_1"]
+                if pit["installed_samples"] != pit["generated_samples"]:
+                    yield (
+                        "Info",
+                        code,
+                        f"{car} pit samples {pit['installed_samples']} → {pit['generated_samples']}. Compared shared prefix.",
+                    )
+                source = row["installed_limiter"]
+                if source["exceedances"] or not source["covers_limiter"]:
+                    yield (
+                        "Review",
+                        code,
+                        f"{car} original table   /   {source['exceedances']} intervals above the assumed cap"
+                        + ("   /   partial zone" if not source["covers_limiter"] else ""),
+                    )
 
 
 def charts(data, car):
     row = vehicle_rows(data).get(car, {})
+    if data.get("schema") == "installed-references/1":
+        return _reference_graphs(row)
     result = []
     markers = tuple(
         m["station_m"] for m in data.get("plot", data).get("brake_points", []) if m.get("station_m") is not None
@@ -153,6 +238,23 @@ def indicators(data, car):
     """Four short dashboard values with scope-specific labels."""
     row = vehicle_rows(data).get(car, {})
     seconds = lambda n: f"{n:.3f} s"
+    if data.get("schema") == "installed-references/1":
+        if "anchors" in row:
+            pairs = row["anchors"]["conditions"]
+            return [
+                ("Row status", row["status"]),
+                ("VP states", str(row["rows"])),
+                *[
+                    (label + " MAE", f"{pairs[key]['models']['production']['speed_mps']['mae']:.2f} m/s")
+                    for label, key in (("Slicks", "slicks"), ("Wets", "wets"))
+                ],
+            ]
+        return [
+            ("Selection", row.get("status", "No row")),
+            ("All pairs", str(data["planned"])),
+            ("Failed", str(data["checks"].get("Failed", 0))),
+            ("Untested", str(data["checks"].get("Not Tested", 0))),
+        ]
     if "profiles" in data and row:
         return [
             ("Lap estimate", seconds(row["lap_s"])),
@@ -263,6 +365,9 @@ def review_rows(data):
             yield ("Rejected", "Offset", "Offset would imply negative speed on the selected profile.")
     for resource in data.get("missing", []):
         yield ("Missing", "Resource", resource)
+    if data.get("schema") == "installed-references/1":
+        yield from _reference_checks(data)
+        return
     for check, value in data.get("checks", {}).items():
         state = "Passed" if value is True else ("Failed" if value is False else "Unknown")
         yield (state, "Physics" if data.get("operation") == "experiment" else "Trajectory", check.replace("_", " "))
@@ -328,7 +433,10 @@ def review_rows(data):
             desc = f"{values['lap_s']:.5f} s   /   residual {values['residual_mps']:.3g} m/s"
         yield (values["status"], case, desc)
         if values.get("physical_status") == "Inconclusive":
-            yield ("Review", case, f"Independent physical check differs by {values['physical_error_mps']:.5g} m/s")
+            error = values.get("physical_error_mps")
+            if error is None:
+                error = values["metrics"]["physical_error_mps"]["after"]
+            yield ("Review", case, f"Independent physical check differs by {error:.5g} m/s")
     build = build_info(data)
     if build:
         yield ("Info", "Game", f"{build['game']} {build['version']}   /   adapter {build['adapter']}")
@@ -352,6 +460,14 @@ def details(data, car):
             for key, value in row.items()
             if key not in ("clock_view", "speed_mps", "load_n", "strategy", "pit", "vp_turns", "contact_turns")
         }
+        if "anchors" in row:
+            view["selection"]["anchors"] = dict(
+                axis=row["anchors"]["axis"],
+                conditions={
+                    name: {k: v for k, v in anchor.items() if k != "trace"}
+                    for name, anchor in row["anchors"]["conditions"].items()
+                },
+            )
         if "strategy" in row:
             view["selection"]["strategy"] = {k: v for k, v in row["strategy"].items() if k != "curves"}
         if row.get("clock_view"):

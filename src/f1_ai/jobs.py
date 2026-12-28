@@ -150,7 +150,13 @@ def shareable(data):
         if _number(solver.get("iterations")):
             info["iterations"] = solver["iterations"]
     checks = data.get("checks")
-    if isinstance(checks, dict):
+    if data.get("schema") == "installed-references/1" and isinstance(checks, dict):
+        info["reference_checks"] = {
+            state: checks[state]
+            for state in ("Passed", "Failed", "Inconclusive", "Not Tested")
+            if type(checks.get(state)) is int and 0 <= checks[state] <= 616
+        }
+    elif isinstance(checks, dict):
         info["failed_checks"] = sum(x is False for x in checks.values())
         info["unknown_checks"] = sum(x is None for x in checks.values())
     timing = data.get("timing_s")

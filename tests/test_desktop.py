@@ -44,6 +44,54 @@ class Desktop(unittest.TestCase):
             self.parse("profiles", pit_entry=20.0)
         self.assertEqual(self.parse("profiles", pit_cap=18, pit_entry=20, pit_exit=25).pit, [18.0, 20.0, 25.0])
 
+    def test_reference_scope_and_resolution_are_explicit(self):
+        default = self.parse("native-reference")
+        self.assertTrue(default.plot_data)
+        self.assertIsNone(default.track)
+        self.assertFalse(default.all_teams or default.all_tracks or default.include_partial)
+        selected = self.parse("native-reference", reference_track="monza", include_partial=True, repeats="5")
+        self.assertEqual(selected.track, ["monza"])
+        self.assertTrue(selected.include_partial)
+        self.assertEqual(selected.repeats, 5)
+        with self.assertRaises(ValueError):
+            self.parse("native-reference", reference_track="../monza")
+
+        from f1_ai.experiments.metrics import speed_traces
+        from f1_ai.jobs import shareable
+
+        trace = speed_traces(
+            range(12),
+            range(12),
+            {m: [i * 0.5 for i in range(12)] for m in ("production", "reference/1", "projected/1", "bounded/1")},
+        )
+        self.assertEqual(trace["stations_m"], [5.0, 10.5])
+        self.assertEqual(trace["errors_mps"]["production"], [1.0, 1.0])
+        anchor = dict(trace=trace, models={"production": dict(speed_mps=dict(mae=1.0))})
+        row = dict(
+            status="Failed",
+            reasons=["Input has no matching marker"],
+            rows=3,
+            anchors=dict(axis={}, conditions=dict(slicks=anchor, wets=anchor)),
+        )
+        doc = dict(
+            operation="native-reference",
+            schema="installed-references/1",
+            planned=1,
+            transfer_complete=False,
+            checks={"Failed": 1},
+            circuits={
+                "example": dict(panel="measured", status="Failed", results={"f1_2026_vehicle_package/team": row})
+            },
+        )
+        (key,) = review.vehicle_rows(doc)
+        self.assertEqual(len(review.charts(doc, key)), 4)
+        self.assertEqual(review.indicators(doc, key)[0][1], "Failed")
+        self.assertNotIn("errors_mps", review.details(doc, key))
+        self.assertIn("Failed", [x[0] for x in review.review_rows(doc)])
+        safe = shareable(doc)
+        self.assertEqual(safe["reference_checks"], {"Failed": 1})
+        self.assertNotIn("example", str(safe))
+
     def test_hidden_filters_and_disabled_export_writes(self):
         args = self.parse("export", destination="unexpected.zip")
         self.assertIsNone(args.destination)

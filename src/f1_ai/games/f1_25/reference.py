@@ -28,7 +28,7 @@ def selection(tracks, all_tracks):
     return codes
 
 
-def _vehicle(layout, car, records, strategy, key, repeats):
+def _vehicle(layout, car, records, strategy, key, repeats, plot_data):
     start = time.perf_counter()
     cc = layout.conditions
     cap, options, note = cc.for_vehicle(records, car)
@@ -95,7 +95,7 @@ def _vehicle(layout, car, records, strategy, key, repeats):
             formats.parse_bxml(records["AIBrakeSettings"]["data"][0]),
             formats.parse_bxml(outputs["brakelinesettings"]),
         )
-        row["anchors"] = metrics.anchors(layout, car, source, generated, repeats)
+        row["anchors"] = metrics.anchors(layout, car, source, generated, repeats, plot_data=plot_data)
     records, endpoint = metrics.diagnostic_strategy_inputs(records, car.car)
     if endpoint:
         alignment["wear_endpoints"] = endpoint
@@ -124,7 +124,7 @@ def _failure(exc):
     return dict(status="Failed", error_type=type(exc).__name__, reason=str(exc)[:240])
 
 
-def _circuit(layout, root, code, cars, repeats, include_partial, progress, done, total):
+def _circuit(layout, root, code, cars, repeats, include_partial, progress, done, total, plot_data=False):
     if layout.report["panel"] == "partial" and not include_partial:
         return dict(
             **layout.report,
@@ -142,7 +142,7 @@ def _circuit(layout, root, code, cars, repeats, include_partial, progress, done,
             progress(done + i, total, code + " / " + key)
         try:
             records = inputs.vehicle_inputs(root, code, key)
-            results[key] = _vehicle(layout, car, records, strategy, key, repeats)
+            results[key] = _vehicle(layout, car, records, strategy, key, repeats, plot_data)
         except Cancelled:
             raise
         except (ValueError, TypeError, KeyError, OSError, ArithmeticError, RuntimeError, IndexError) as error:
@@ -223,6 +223,7 @@ def reference(
     all_teams=False,
     repeats=3,
     include_partial=False,
+    plot_data=False,
     progress=None,
 ):
     if type(repeats) is not int or not 3 <= repeats <= 20:
@@ -241,6 +242,8 @@ def reference(
         command.append("--all-teams")
     if include_partial:
         command.append("--include-partial")
+    if plot_data:
+        command.append("--plot-data")
     for code in codes:
         command.extend(["--track", code])
     for i, code in enumerate(codes):
@@ -249,7 +252,9 @@ def reference(
             progress(done, total, code + " / layout")
         try:
             layout = inputs.load_layout(root, db, signature, code, groups)
-            circuits[code] = _circuit(layout, root, code, cars, repeats, include_partial, progress, done, total)
+            circuits[code] = _circuit(
+                layout, root, code, cars, repeats, include_partial, progress, done, total, plot_data
+            )
         except Cancelled:
             raise
         except (ValueError, TypeError, KeyError, OSError, ArithmeticError, RuntimeError, IndexError) as error:

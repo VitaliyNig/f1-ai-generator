@@ -10,25 +10,8 @@ import numpy as np
 
 from . import conditions, dynamics, formats, native, pit_limits, synthesis, tyre_conditions, sha
 
-TRACKS = tuple(
-    """
-abu_dhabi austria austria_reverse bahrain baku brazil
-catalunya hungaroring imola jeddah las_vegas losail
-madrid melbourne mexico miami monaco montreal
-monza shanghai silverstone silverstone_reverse singapore spa_francorchamps
-suzuka texas zandvoort zandvoort_reverse
-""".split()
-)
-DEFAULT_TRACKS = (
-    "monza",
-    "monaco",
-    "suzuka",
-    "spa_francorchamps",
-    "zandvoort",
-    "bahrain",
-    "silverstone",
-    "singapore",
-)
+from .reference_tracks import TRACKS, DEFAULT_TRACKS
+
 FOCUS = ("ferrari", "redbull", "f2_car")
 COMMON = frozenset(("TrackSpace", "AISplineData", "TM", "TRN~"))
 VEHICLE = frozenset((*native.TYPES, *conditions.CONTROL, "VPTimes", "AIBrakeSettings"))
