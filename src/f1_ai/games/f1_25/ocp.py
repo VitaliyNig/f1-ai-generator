@@ -65,7 +65,8 @@ DEFAULT_CLASS_WEIGHTS: dict[str, float] = {
 def has_casadi() -> bool:
     """Return True if CasADi with IPOPT is importable in the active Python environment."""
     try:
-        import casadi  # noqa: F401
+        from ...core.solver_runtime import ipopt
+        ipopt()
         return True
     except Exception:
         return False

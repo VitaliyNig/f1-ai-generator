@@ -47,6 +47,31 @@ def study():
 
 
 class MeasuredTrajectoryTests(unittest.TestCase):
+    def test_windows_solver_requires_the_local_plugin_and_preserves_unicode(self):
+        from pathlib import Path
+        import tempfile
+        from f1_ai.core import solver_runtime
+
+        self.addCleanup(solver_runtime._windows_plugin.cache_clear)
+        with tempfile.TemporaryDirectory() as work, patch("ctypes.CDLL") as load:
+            folder = Path(work).resolve() / "Track test \u0421 \u6771"
+            folder.mkdir()
+            with self.assertRaises(OSError):
+                solver_runtime._windows_plugin(folder)
+            load.assert_not_called()
+            plugin = folder / "libcasadi_nlpsol_ipopt.dll"
+            plugin.touch()
+            handle = solver_runtime._windows_plugin(folder)
+            self.assertIs(handle, solver_runtime._windows_plugin(folder))
+            load.assert_called_once_with(str(plugin), winmode=0x900)
+
+    def test_missing_nonlinear_solver_is_not_an_available_backend(self):
+        import sys
+        from types import SimpleNamespace
+        module = SimpleNamespace(__version__="stub", has_nlpsol=lambda _: False)
+        with patch.dict(sys.modules, casadi=module):
+            self.assertFalse(ocp.has_casadi())
+
     def test_locked_fork_neighbors_and_input_lane_rebasing(self):
         item = study()
         np.testing.assert_array_equal(np.flatnonzero(item.locked), [0, 4, 5, 47])

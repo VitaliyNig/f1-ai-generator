@@ -1248,7 +1248,8 @@ def _joint_radau_problem(problems, count):
 
 def _solve_casadi_radau_ocp(ribbon, s_nodes, pin_map, n_init, veh, *, max_cpu_time_s=None,
                             aero_node=None, aero_mid=None, model_terms=None):
-    import casadi as ca
+    from .solver_runtime import ipopt
+    ca = ipopt()
     # Ordinary runs have fixed iteration limits. A requested time budget
     # remains a shared deadline for both homotopy stages.
     deadline = None

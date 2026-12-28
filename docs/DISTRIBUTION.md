@@ -52,7 +52,7 @@ From the copied directory run the following in PowerShell. Use a trusted copy of
 .\f1-ai.exe games
 ```
 
-For the local solver variant run `.\f1-ai.exe --check-solver` too. A successful check establishes runtime availability. It does not certify track performance, rights or publisher identity.
+For the local solver variant run `.\f1-ai.exe --check-solver` too. Repeat the check after moving a folder. The 3.8.2 solver loader resolves the bundled IPOPT plugin by its absolute Windows path, including non-ASCII directory names. A successful check establishes runtime availability. It does not certify track performance, rights or publisher identity.
 
 ## Component review
 

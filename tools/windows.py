@@ -12,7 +12,9 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if sys.argv[1:] == ["--check-solver"]:
         import json
-        import casadi as solver
+        from f1_ai.core.solver_runtime import ipopt
+
+        solver = ipopt()
 
         x = solver.SX.sym("x")
         nlp = solver.nlpsol(

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.14 · Windows compatibility
+
+- Preload the IPOPT library by its full Unicode path in the Windows CasADi 3.8.2 runtime. Check the actual solver plugin when detecting availability.
+
 ## 0.1.0-alpha.13 · Local preview
 
 - Route standalone work through a registered game adapter. Advertise the project format and installation prerequisites. Reject incompatible schema values on import and export.
