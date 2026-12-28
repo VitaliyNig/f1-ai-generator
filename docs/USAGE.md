@@ -28,6 +28,22 @@ Use `--complete-roster` to include additional F2 seasons, World and both brake-o
 
 `--wing auto` compares the five wing levels by predicted fleet race time. Manual `--pressure` and `--wing` are experimental overrides. A change to the requested setup does not alter the game's database or the package's controller resources. Treat an override that differs from the package setup as a sensitivity study.
 
+### Race strategy
+
+Run `strategy track.zip --game DIR --complete-roster --directory NEW --human` to compute measured brake settings, VP, fuel, tyres and race energy in one pass. `generate --strategy` uses the same path. A class or team filter produces a partial set of fragments. Omit `--complete-roster` when filtering. Profiles need compatible per-team PKG templates. Calculations use the decoded, newly serialized VP timestamps.
+
+| Output | Scope |
+| --- | --- |
+| `.fuel_burn_granular` | Cumulative fuel mass, 500 stations per native state |
+| `.ers_use_granular` | F1 battery energy curves in joules, including harvest and deployment |
+| `.ers_boost_data` | F1 energy selections and valid Main ch0 corner references, with inherited coast distances disabled |
+| `.tyre_wear` | Wear progression by compound, mass, difficulty and starting wear |
+| `fuel_database.ops.json` | Proposed operations when the entire fleet and a unique positive centreline length are available |
+
+The last file is an intermediate plan. Review the report before use. The generator does not apply database operations to the installed game. The plan includes fields needed when creating new datasets. Editing an existing package requires preserving unrelated settings. Partial runs cannot create fleet budgets. The safety cars have no VP or race strategy outputs.
+
+`report.json` includes the database distance, per-lap fuel, energy extrema, wear groups, suspension diagnostics, curve units and row selections. A displayed curve represents the indicated native row. It is not a prediction of which mode the game will choose. File equivalence and model accuracy are separate questions. Confirm race length, starting fuel, tyre life and energy behavior in controlled runtime tests before using the results competitively.
+
 Commands emit JSON by default. Exit 0 means the requested calculation completed, 1 means a failed check, 2 means invalid input or another error. The GUI invokes the CLI in a child process. Cancel stops that process. Orange means decreasing speed. Logged braking intervals use the more restrictive acceleration threshold in the report.
 
 If the setup changes, repeat detect and re-run analysis. A diagnostic ZIP contains only version, operation, timing, error type, build and aggregate solver information. A full JSON report contains local geometry and performance data. Do not upload it without clearance.

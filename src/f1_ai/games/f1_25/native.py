@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 from . import bxml, dynamics as vd, pit, synthesis as model, vp_times as vp
 from .analysis import route
+from .strategy_job import Strategy, TYPES
 from . import AUXILIARY, CLASSES, pit_limits
 from .conditions import CONTROL, SC, prepare as prepare_conditions
 from .ers_binding import for_manifest
@@ -31,7 +32,7 @@ def identity(rid, kind, track):
     if not rid.startswith(prefix):
         raise ValueError(f"{kind} belongs to another layout")
     parts = rid[len(prefix):].split("/")
-    suffix = SUFFIX[kind] if kind in SUFFIX else CONTROL[kind][0]
+    suffix = SUFFIX[kind] if kind in SUFFIX else (CONTROL[kind][0] if kind in CONTROL else TYPES[kind][0])
     if (len(parts) != 3 or not all(re.fullmatch(r"[a-z0-9_]{1,72}", p) for p in parts[:2])
             or parts[2] != parts[1] + "." + suffix):
         raise ValueError(f"Unexpected {kind} vehicle identity")
@@ -185,6 +186,7 @@ class Job:
     settings: dict
     conditions: object
     report: dict
+    strategy: object = None
 
     def solve(self, key):
         data = self.inputs[key]
@@ -197,16 +199,25 @@ class Job:
                             wing=self.settings["wing"], pressure=self.settings["pressure"],
                             options=controls)
         row.update(note, vtf_sha256=self.sources.get(key))
+        if self.strategy is not None and car.package != SC:
+            extra, row["strategy"] = self.strategy.solve(key, files["vp_times"])
+            files.update(extra)
+            for kind, (suffix, _, _) in TYPES.items():
+                if suffix in extra:
+                    row["artifacts"][suffix] = digest(extra[suffix])
+                    row["change_count"] += int(extra[suffix] != data[kind]["data"][0])
         return files, row
 
 
 def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=None,
-            pressure=None, mode="geometry", complete_roster=False):
+            pressure=None, mode="geometry", complete_roster=False, strategy=False):
     """Bind the complete calculation to one package, build and set of hardware inputs."""
     start = time.perf_counter()
     if mode not in ("geometry", "measured"):
         raise ValueError("Unknown synthesis mode")
     measured = mode == "measured"
+    if strategy and not measured:
+        raise ValueError("Strategy requires measured mode and matching native templates")
     if not measured:
         wing = "medium" if wing is None else wing
         pressure = 1. if pressure is None else pressure
@@ -223,6 +234,8 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
     build.require("native_vp")
     if measured:
         build.require("measured")
+    if strategy:
+        build.require("strategy")
     if team is not None and not re.fullmatch(r"[a-z0-9_]{1,72}", team):
         raise ValueError("Choose one native team ID")
     classes = tuple(classes or build.classes)
@@ -237,7 +250,7 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
     def select(rid, kind, track):
         if measured and kind == "TRN~":
             return True
-        if kind not in SUFFIX and not (measured and kind in CONTROL):
+        if kind not in SUFFIX and not (measured and kind in CONTROL) and not (strategy and kind in TYPES):
             return False
         group, car = identity(rid, kind, track).split("/")
         if complete_roster and group not in groups:
@@ -249,7 +262,7 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
     inputs = {}
     for rid, record in package.records.items():
         kind = record["type"]
-        if kind in SUFFIX or kind in CONTROL:
+        if kind in SUFFIX or kind in CONTROL or (strategy and kind in TYPES):
             key = identity(rid, kind, code)
             row = inputs.setdefault(key, {})
             if kind in row:
@@ -302,7 +315,11 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
                   timing_s=dict(inputs=parsed-start, fleet_and_grids=time.perf_counter()-parsed))
     if conditions:
         report["conditions"] = conditions.report
-    return Job(package, build, inputs, geometry, grids, cars, sources, settings, conditions, report)
+    job = Job(package, build, inputs, geometry, grids, cars, sources, settings, conditions, report)
+    if strategy:
+        settings.update(strategy=True, complete_roster=complete_roster)
+        job.strategy = Strategy(job)
+    return job
 
 
 def generate(path, game, *, output=None, progress=None, **options):
@@ -326,6 +343,12 @@ def generate(path, game, *, output=None, progress=None, **options):
                         file.write(data)
                     if digest(dest.read_bytes()) != row["artifacts"][suffix]:
                         raise ValueError("Native artifact readback failed")
+        if job.strategy is not None:
+            report["fuel_plan"] = job.strategy.fuel_plan()
+            if report["fuel_plan"]["database_generated"] and directory is not None:
+                plan = dict(ops=report["fuel_plan"]["operations"])
+                (directory/"fuel_database.ops.json").write_text(json.dumps(plan, allow_nan=False, indent=2),
+                                                                 encoding="utf-8")
         report["timing_s"]["solve"] = time.perf_counter()-ready
         keys = {"package": job.package.input_sha256, **job.sources}
         if job.conditions:

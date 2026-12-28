@@ -1,4 +1,4 @@
-"""F1 25 !pkg reader for controller tables. No object instantiation or imports."""
+"""F1 25 !pkg codec for controller and strategy tables. No object instantiation or imports."""
 from pathlib import Path
 import math
 import struct
@@ -84,6 +84,8 @@ def read_bytes(data):
                 key = resolve(u(pos))
                 if not isinstance(key, str) or not key.startswith("stri "):
                     raise ValueError("Non-string PKG key")
+                if not key[5:] or "\0" in key or _name_id(key[5:]) != u(pos+8):
+                    raise ValueError("Invalid PKG field name or ID")
                 if key[5:] in result:
                     raise ValueError("Duplicate PKG key")
                 result[key[5:]] = resolve(u(pos+4))
@@ -95,4 +97,129 @@ def read_bytes(data):
         active.remove(at)
         return result
 
-    return {data[4:8].decode("ascii"): node(root)}
+    tag = data[4:8].decode("ascii")
+    body = node(root)
+    if not tag.isprintable() or not isinstance(body, dict):
+        raise ValueError("Invalid PKG root")
+    return {tag: body}
+
+
+def _name_id(name):
+    """FNV-1a field ID for the native ASCII dictionary entries."""
+    value = 2166136261
+    for byte in name.encode("ascii"):
+        value = ((value ^ byte) * 16777619) & 0xffffffff
+    return value
+
+
+def encode(document):
+    """Write observed v1 dictionaries, lists and typed constant pools.
+
+    Tables are staged before serialization. Each node owns a contiguous array
+    of references. Child nodes follow in field order. Float equality and index
+    allocation use the on-disk precision.
+    """
+    if not isinstance(document, dict) or len(document) != 1:
+        raise ValueError("Expected one PKG document")
+    tag, root = next(iter(document.items()))
+    if len(tag) != 4 or not tag.isascii() or not tag.isprintable() or not isinstance(root, dict):
+        raise ValueError("Invalid PKG document tag or root")
+    output = bytearray(b"!pkg"+tag.encode("ascii")+bytes(8))
+    pools = {}
+    seen = set()
+    budget = 1_000_000
+
+    def scalar(kind, text):
+        if kind == "stri":
+            data = text.encode("utf-8")
+            if len(data) >= 128 or b"\0" in data:
+                raise ValueError("Invalid PKG string")
+            value = bytes([len(data)]) + data + bytes(1)
+            key = text
+        elif kind == "fp32":
+            try:
+                value = struct.pack("<f", float(text))
+            except OverflowError as exc:
+                raise ValueError("Unrepresentable PKG float") from exc
+            key, = struct.unpack("<f", value)
+            if not math.isfinite(key):
+                raise ValueError("Nonfinite PKG constant")
+        elif kind == "si32":
+            key = int(text)
+            if not -(1 << 31) <= key < (1 << 31):
+                raise ValueError("PKG integer overflow")
+            value = struct.pack("<i", key)
+        else:
+            raise ValueError("Unsupported PKG scalar kind")
+        if kind not in pools:
+            pools[kind] = len(pools), {}, bytearray()
+        pool, offsets, payload = pools[kind]
+        if key not in offsets:
+            index = len(payload) if kind == "stri" else len(offsets)
+            if index >= 1 << 24:
+                raise ValueError("Oversized PKG pool")
+            offsets[key] = index
+            payload.extend(value)
+        return (pool << 24) | offsets[key]
+
+    def store(value, depth):
+        nonlocal budget
+        budget -= 1
+        if budget < 0 or depth > 48:
+            raise ValueError("PKG object budget exceeded")
+        if isinstance(value, str):
+            if value[4:5] != " ":
+                raise ValueError("Untyped PKG scalar")
+            return scalar(value[:4], value[5:])
+        at = len(output)
+        if id(value) in seen:
+            raise ValueError("Cyclic PKG")
+        seen.add(id(value))
+        if isinstance(value, list):
+            count = len(value)
+            if count > budget:
+                raise ValueError("Oversized PKG list")
+            output.extend(struct.pack("<4sI", b"!ili", count))
+            output.extend(bytes(4*count))
+            for i, item in enumerate(value):
+                pointer = store(item, depth+1)
+                struct.pack_into("<I", output, at+8+4*i, pointer)
+        elif isinstance(value, dict):
+            if type(value.get("PkgObjectVersion")) is not int or value.get("PkgObjectVersion") != 1 or len(value) > budget+1:
+                raise ValueError("Expected a v1 PKG dictionary")
+            count = len(value)-1
+            output.extend(struct.pack("<4sI", b"!idi", (1 << 24) | count))
+            output.extend(bytes(12*count))
+            pos = at+8
+            for field, item in value.items():
+                if field == "PkgObjectVersion":
+                    continue
+                if not isinstance(field, str) or not field or not field.isascii():
+                    raise ValueError("Invalid PKG field name")
+                key = scalar("stri", field)
+                pointer = store(item, depth+1)
+                struct.pack_into("<3I", output, pos, key, pointer, _name_id(field))
+                pos += 12
+        else:
+            raise ValueError("Unknown PKG value")
+        seen.remove(id(value))
+        return at | 0x80000000
+
+    root_ref = store(root, 0)
+    directory = len(output)
+    if not pools:
+        raise ValueError("Empty PKG")
+    struct.pack_into("<II", output, 8, root_ref, directory | 0x80000000)
+    output.extend(struct.pack("<4sI", b"!vca", len(pools)))
+    output.extend(bytes(4*len(pools)))
+    for kind, (index, offsets, data) in pools.items():
+        struct.pack_into("<I", output, directory+8+4*index, len(output) | 0x80000000)
+        if kind == "stri":
+            output.extend(struct.pack("<4sI", b"!sbi", len(data)))
+        else:
+            output.extend(struct.pack("<4s4sII", b"!vbi", kind.encode("ascii"), len(offsets), 4))
+        output.extend(data)
+        output.extend(bytes(-len(output) % 4))
+    if len(output) > 24 << 20:
+        raise ValueError("Oversized PKG output")
+    return bytes(output)

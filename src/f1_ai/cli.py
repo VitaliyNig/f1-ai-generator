@@ -52,11 +52,12 @@ def execute(args):
     game = adapter("f1_25")
     if op == "games":
         return dict(games=[dict(game=game.game, adapter=game.version, status="experimental")])
-    if op == "generate":
+    if op in ("generate", "strategy"):
         from .games.f1_25.native import generate
         return generate(args.package, args.game, classes=args.classes, team=args.team,
                         pit_limit_mps=args.pit_limit_mps, wing=args.wing,
-                        pressure=args.pressure, output=args.directory, mode=args.mode,
+                        pressure=args.pressure, output=args.directory, strategy=args.strategy,
+                        mode=args.mode or ("measured" if args.strategy else "geometry"),
                         complete_roster=args.complete_roster)
     if op == "detect":
         return asdict(game.detect(args.game))
@@ -119,17 +120,22 @@ def parser():
     cmd.add_argument("--grip", type=float, default=1.)
     cmd.add_argument("--pit", type=float, nargs=3, metavar=("CAP", "ENTRY", "EXIT"), help="Pit sensitivity in m/s")
     cmd.add_argument("--qualifying", action="store_true", help="Constrain ERS work on a flying lap")
-    gen = add("generate")
-    gen.add_argument("package", type=Path)
-    gen.add_argument("--game", type=Path, required=True)
-    gen.add_argument("--class", dest="classes", action="append")
-    gen.add_argument("--team")
-    gen.add_argument("--mode", choices=["geometry", "measured"], default="geometry")
-    gen.add_argument("--complete-roster", action="store_true", help="Include auxiliary classes and safety cars")
-    gen.add_argument("--wing", help="Wing level or auto for the measured fleet optimum")
-    gen.add_argument("--pressure", type=float)
-    gen.add_argument("--pit-limit-mps", type=float, help="Required for geometry mode only")
-    gen.add_argument("--directory", type=Path, help="New folder for verified native fragments")
+    for operation in ("generate", "strategy"):
+        gen = add(operation)
+        gen.add_argument("package", type=Path)
+        gen.add_argument("--game", type=Path, required=True)
+        gen.add_argument("--class", dest="classes", action="append")
+        gen.add_argument("--team")
+        gen.add_argument("--mode", choices=["geometry", "measured"], default=None)
+        gen.add_argument("--complete-roster", action="store_true", help="Include auxiliary classes and safety cars")
+        gen.add_argument("--wing", help="Wing level or auto for the measured fleet optimum")
+        gen.add_argument("--pressure", type=float)
+        gen.add_argument("--pit-limit-mps", type=float, help="Required for geometry mode only")
+        gen.add_argument("--directory", type=Path, help="New folder for verified native fragments")
+        if operation == "generate":
+            gen.add_argument("--strategy", action="store_true", help="Calculate fuel, tyres and ERS with measured VP")
+        else:
+            gen.set_defaults(strategy=True)
     compare = add("compare")
     compare.add_argument("before", type=Path)
     compare.add_argument("after", type=Path)
@@ -142,11 +148,14 @@ def parser():
 
 def summary(data):
     small = {k: v for k, v in data.items() if k not in
-             ("vehicles", "profiles", "points_m", "stations_m", "original_m", "candidate_m")}
+             ("fuel_plan", "vehicles", "profiles", "points_m", "stations_m", "original_m", "candidate_m")}
     if "profiles" in data:
         small["laps_s"] = {k: round(v["lap_s"], 4) for k, v in data["profiles"].items()}
     if "vehicles" in data:
         small["laps_s"] = {k: round(v["lap_s"], 4) for k, v in data["vehicles"].items() if "lap_s" in v}
+    if "fuel_plan" in data:
+        plan = data["fuel_plan"]
+        small["fuel_plan"] = {k: plan[k] for k in ("kg_per_km", "database_generated", "reason") if k in plan}
     if "candidate_m" in data:
         small["candidate_points"] = len(data["candidate_m"])
     return small
