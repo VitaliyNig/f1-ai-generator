@@ -16,4 +16,10 @@ Use [the physics lab](docs/PHYSICS_LAB.md) for extended analytical, sensitivity,
 
 ## Hosted runs
 
-A candidate job runs both test suites against the candidate and passes only the base64-encoded numerical report to a new hosted runner. The second job checks the candidate revision and size, recreates the reference results and uses the reference comparator. The numerical-evidence artifact contains before.json, after.json and comparison.json. PRs use the base SHA. Only the initial charter commit lacks executable code, so that comparison is marked Not Tested and uses the first tested preview (b17e608) as a separate reference. Push runs use that same fixed preview. A synthetic pass alone never authorizes promotion.
+Each proposed change runs against immutable control tests, the base suite and the candidate suite. Byte-identical files at the same relative path run once. A changed historical module runs alongside its replacement. An empty inventory, skipped check or repeated identity fails the suite.
+
+The candidate runner sends four bounded base64 records to a new hosted runner. That runner checks the immutable control SHA, recreates the reference calculations, validates scope and revision and runs the pinned comparator in isolated mode. The **numerical-evidence** artifact has before, after and comparison JSON per protocol. The job summary lists 69 individual results, with six classic controls and 21 for each of the three force laws. A match for a law with a known physical error only verifies numerical reproducibility. See [physics lab](docs/PHYSICS_LAB.md) for the separate physical status.
+
+PRs use their base SHA. Only the initial charter lacks executable code, so that comparison is marked Not Tested. Push and charter runs use the first compatible classic (b17e608) and three-law (b429f61) references. The comparator and test controller live at e3d2df9. Updating these pins needs explicit independent review.
+
+Candidate reports are untrusted evidence. A public fixture can be replayed. A workflow change can bypass in-repository checks without enforced branch rules. Review workflow changes separately and repeat the experiment on an independently controlled holdout before promotion. Local installed-track measurements, asset access and live driving stay outside hosted workflows.
