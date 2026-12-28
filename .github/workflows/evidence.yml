@@ -1,0 +1,58 @@
+name: Evidence
+on:
+  pull_request:
+  push:
+    branches: [main, migration/standalone]
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14'
+      - name: Install checked Linux wheels
+        run: |
+          set -eu
+          source_dir=baseline
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then source_dir=candidate; fi
+          python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r "$source_dir/.github/ci.lock"
+          python -m pip check
+      - name: Run trusted comparison first
+        if: github.event_name == 'pull_request'
+        run: |
+          git -C baseline rev-parse HEAD
+          PYTHONPATH=baseline/src python -m f1_ai benchmark --out before.json > /dev/null
+      - name: Static and contract checks
+        run: |
+          ruff check candidate/src candidate/tests --select F821,F822,F823,E9,F63
+          export PYTHONPATH="$PWD/candidate/src"
+          if [ -d baseline ]; then python -m unittest discover -s baseline/tests; fi
+          python -m unittest discover -s candidate/tests
+      - name: Run numerical scenarios
+        run: PYTHONPATH=candidate/src python -m f1_ai benchmark --out after.json
+      - name: Compare with base SHA
+        if: github.event_name == 'pull_request'
+        run: PYTHONPATH=baseline/src python -m f1_ai compare before.json after.json --out comparison.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: numerical-evidence
+          path: |
+            before.json
+            after.json
+            comparison.json
+          retention-days: 14
+          if-no-files-found: warn
