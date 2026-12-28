@@ -13,6 +13,13 @@ from .api import adapter
 
 
 def revision():
+    if getattr(sys, "frozen", False):
+        marker = Path(sys.executable).with_name("REVISION.txt")
+        if marker.is_file():
+            value = marker.read_text(encoding="ascii").strip()
+            if len(value) == 40 and all(c in "0123456789abcdef" for c in value):
+                return value
+        return None
     root = Path(__file__).resolve().parents[2]
     if not (root/".git").is_dir():
         return None

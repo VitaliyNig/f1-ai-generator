@@ -75,7 +75,8 @@ class Window:
         if not Path(package).is_file() or not game or not Path(game).is_dir():
             self.status.set("Choose a ZIP file and installation folder.")
             return
-        args = [sys.executable, "-m", "f1_ai", "profiles", package, "--game", game,
+        runner = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "f1_ai"]
+        args = [*runner, "profiles", package, "--game", game,
                 "--fuel", self.config["Fuel kg"].get(), "--grip", self.config["Grip"].get()]
         for key in ("Class", "Wing"):
             v = self.config[key].get()
