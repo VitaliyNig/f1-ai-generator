@@ -88,8 +88,12 @@ def roster(blocks):
 
 def check_vp(raw, source, pit_points, limiter, cap):
     """Check all serialized intervals that touch the limiter, including both endpoints."""
+    return _check_expected(raw, roster(source), pit_points, limiter, cap)
+
+
+def _check_expected(raw, expected, pit_points, limiter, cap):
     blocks = vp.decode(raw)
-    if roster(blocks) != roster(source):
+    if roster(blocks) != expected:
         raise ValueError("VP row identities, order or sizes changed")
     samples, length = vp.resample(pit_points, False)
     times = np.stack([clock for _, clock in blocks[1][2]])
@@ -108,7 +112,13 @@ def _source_ids(ids, added_ids):
 
 
 def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=None, added_ids=frozenset()):
-    """Return checked byte fragments and a compact report without mutating input data."""
+    """Generate for a user package, preserving every input row width."""
+    return _solve_vehicle(inputs, car, geometry, grids, cap=cap, wing=wing, pressure=pressure,
+                          options=options, added_ids=added_ids, installed_reference=False)
+
+
+def _solve_vehicle(inputs, car, geometry, grids, *, cap, wing, pressure, options, added_ids, installed_reference):
+    """The offline installed-data benchmark independently constructs its full pit_1 axis."""
     ais, lines, points, limiter = geometry
     brake_data = inputs["AIBrakeSettings"]["data"]
     raw_vp, = inputs["VPTimes"]["data"]
@@ -129,7 +139,14 @@ def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=Non
         raise ValueError("Unsupported native VP axes")
     schema = parse_bxml(brake_data[0])
     ids = {k for k, _ in lines}
-    check_brakes(schema, _source_ids(ids, added_ids))
+    template_ids = _source_ids(ids, added_ids)
+    if installed_reference:
+        # Validate both sets internally first. Report mismatches against the
+        # addressed roster below, even when reconstruction succeeds.
+        template_ids = {int(m.get("id")) for m in schema.find("brake_line_tyre_sets_slicks")}
+        if not template_ids or len(template_ids) >= 256 or min(template_ids) < 0:
+            raise ValueError("Invalid reference brake marker roster")
+    check_brakes(schema, template_ids)
     shared = dict(downforce_level=wing, barometric_pressure=pressure, pit_speed_limit_mps=cap)
     control = dict(options or {})
     aiac = control.pop("aiac_source", None)
@@ -138,11 +155,26 @@ def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=Non
     check_brakes(root, ids, cap)
     fragments = bxml.checked_fragments(root, brake_data)
     widths = tuple(len(b[2][0][1]) for b in source)
+    expected = roster(source)
+    if installed_reference:
+        # Some installed clocks stop before the last 5 m lookup point. The
+        # comparison uses only the common prefix. Never alter a package axis.
+        samples, _ = vp.resample(points, False)
+        centres, _ = vp.resample(vp.racing_line(ais), True)
+        physical = len(grids[0]["stations_m"])
+        main_width = widths[0] if widths[0] in (len(centres), physical) else physical
+        widths = main_width, len(samples)
+        for i, (version, resource, rows) in enumerate(expected):
+            expected[i] = (version, resource, [(head, widths[i]) for head, _ in rows])
     result, report = model.synthesize_vp_times(
         ais, points, car, pit_limiter_arc_frac=limiter, route_grids=grids, roster_blocks=source,
         expected_counts=widths, aiac_source=aiac, **shared, **control)
     binary = vp.encode(result)
-    checks = check_vp(binary, source, points, limiter, cap)
+    checks = _check_expected(binary, expected, points, limiter, cap)
+    if installed_reference:
+        checks["input_alignment"] = dict(missing_markers=sorted(ids - template_ids),
+            unaddressed_markers=sorted(template_ids - ids), observed_widths=[len(b[2][0][1]) for b in source],
+            main_matches=widths[0] == len(source[0][2][0][1]))
     xml = ET.tostring(root)
     files = {"brakelinesettings.xml": xml, "brakelinesettings": fragments[0], "vp_times": binary}
     if len(fragments) == 2:

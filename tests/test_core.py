@@ -31,6 +31,9 @@ class CoreTest(unittest.TestCase):
         subprocess.run([sys.executable, "-c", """
 import sys
 from f1_ai.core import optimization, qss
+from f1_ai.cli import parser, execute
+report = execute(parser().parse_args(["benchmark"]))
+assert report["game"] is None and report["status"] == "Passed"
 assert qss.qss_crest_speed(1., 0., 0.) > 0
 assert not any(k.startswith(('f1_ai.games', 'bpy', 'editor')) for k in sys.modules)
 """], check=True)

@@ -77,6 +77,7 @@ def shareable(data):
             "export",
             "telemetry",
             "experiment",
+            "native-reference",
             "qualifying",
         ),
         "status": ("Passed", "Failed", "Rejected", "Review", "Inconclusive", "Cancelled"),

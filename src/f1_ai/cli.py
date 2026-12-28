@@ -10,7 +10,6 @@ import time
 
 from . import __version__, API_VERSION, CORE_VERSION
 from .api import adapter
-from .catalog import GAMES
 from .core.models import DEFAULT_LATERAL, LAWS, LATERAL_IDS
 from .files import preflight
 from .jobs import Cancelled, JobLog, diagnostic, write_report
@@ -101,8 +100,23 @@ def execute(args, *, progress=None):
 
         return qualifying(args, progress=progress)
     if op == "games":
+        from .catalog import GAMES
+
         return dict(games=list(GAMES.values()))
     game = adapter(args.game_id)
+    if op == "native-reference":
+        from .games.f1_25.reference import reference
+
+        return reference(
+            game,
+            args.game,
+            tracks=args.track,
+            all_tracks=args.all_tracks,
+            all_teams=args.all_teams,
+            repeats=args.repeats,
+            include_partial=args.include_partial,
+            progress=progress,
+        )
     if op == "trajectory":
         from .games.f1_25.trajectory import trajectory
 
@@ -233,11 +247,12 @@ def parser(parser_class=argparse.ArgumentParser):
             "optimize",
             "profiles",
             "generate",
+            "native-reference",
             "trajectory",
             "strategy",
             "export",
         ):
-            command.add_argument("--game-id", choices=tuple(GAMES), default=next(iter(GAMES)))
+            command.add_argument("--game-id", default="f1_25", help="Select an ID from the games command")
         if name in ("inspect", "validate", "generate", "strategy", "export"):
             command.add_argument("--plot-data", action="store_true", help="Include local route and VP plot data")
         return command
@@ -246,6 +261,14 @@ def parser(parser_class=argparse.ArgumentParser):
     add("games")
     add("models")
     add("benchmark")
+    reference = add("native-reference")
+    reference.add_argument("--game", type=Path, required=True)
+    layout = reference.add_mutually_exclusive_group()
+    layout.add_argument("--track", action="append", help="Repeat to select registered track codes")
+    layout.add_argument("--all-tracks", action="store_true", help="Use all 28 layouts")
+    reference.add_argument("--all-teams", action="store_true", help="Include every stock constructor and F2")
+    reference.add_argument("--include-partial", action="store_true", help="Separate incomplete TRN cases")
+    reference.add_argument("--repeats", type=int, default=3, help="Timed flying laps per model, 3 to 20")
     experiment = add("experiment")
     experiment.add_argument("--model", default=DEFAULT_LATERAL, choices=LATERAL_IDS)
     experiment.add_argument("--repeats", type=int, default=3, help="Timed runs per case, 3 to 20")
@@ -365,6 +388,13 @@ def summary(data):
             "evidence",
         )
     }
+    if data.get("schema") == "installed-references/1":
+        small = {
+            k: data[k]
+            for k in ("status", "checks", "planned", "transfer_complete", "driving", "promotion", "elapsed_s")
+            if k in data
+        }
+        small["layouts"] = {k: v["status"] for k, v in data["circuits"].items()}
     if data.get("schema") in ("physics-experiment/1", "physics-comparison/1"):
         small["cases"] = {}
         for case, values in data["cases"].items():

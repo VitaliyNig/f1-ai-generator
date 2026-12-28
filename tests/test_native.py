@@ -50,18 +50,54 @@ def headers(widths=(5, 3)):
                      for tyre, grip in ((0, 1.), (1, .7))]) for width in widths]
 
 
-def compute():
+def compute(*, short_pit=False, installed=False, short_main=False, extra_brake=False):
     geometry = native.layout(ellipse())
     ais, lines, points, limiter = geometry
     grids = synthesis.vp_route_grids(ais, points)
     car = synthesis._synthetic_vtf_profile("f1_2026_vehicle_package", "example")
     schema = synthesis._build_default_brake_schema(car.package, lines, 20.)
+    if extra_brake:
+        import copy
+        for label in ("slicks", "wets"):
+            tyre = schema.find("brake_line_tyre_sets_" + label)
+            marker = copy.deepcopy(tyre[0])
+            marker.set("id", "919")
+            tyre.append(marker)
     records = {"AIBrakeSettings": {"data": [bxml.encode(schema, little=True), bxml.tsmd(schema)]},
                "VPTimes": {"data": [vp.encode(headers([len(grid["stations_m"]) for grid in grids]))]}}
+    if short_main:
+        blocks = vp.decode(records["VPTimes"]["data"][0])
+        blocks[0][2][:] = [(h, t[:-4]) for h, t in blocks[0][2]]
+        records["VPTimes"]["data"][0] = vp.encode(blocks)
+    if short_pit:
+        blocks = vp.decode(records["VPTimes"]["data"][0])
+        blocks[1][2][:] = [(h, t[:-1]) for h, t in blocks[1][2]]
+        records["VPTimes"]["data"][0] = vp.encode(blocks)
+    if installed:
+        return native._solve_vehicle(records, car, geometry, grids, cap=20., wing="medium", pressure=1.,
+                                     options=None, added_ids=frozenset(), installed_reference=True)
     return native.synthesize(records, car, geometry, grids, cap=20., wing="medium", pressure=1.)
 
 
 class NativeTests(unittest.TestCase):
+    def test_short_installed_clock_cannot_change_package_pit_width(self):
+        with self.assertRaisesRegex(ValueError, "(?i)pit|width|samples"):
+            compute(short_pit=True)
+        measured, report = compute(short_pit=True, installed=True)
+        self.assertEqual(measured, compute()[0])
+        self.assertGreater(report["limiter_intervals"], 0)
+
+    def test_reference_diagnostics_cannot_weaken_user_package_validation(self):
+        for option in ("short_main", "extra_brake"):
+            with self.subTest(option=option):
+                with self.assertRaises(ValueError):
+                    compute(**{option: True})
+        _, report = compute(installed=True, short_main=True, extra_brake=True)
+        status = report["input_alignment"]
+        self.assertFalse(status["main_matches"])
+        self.assertEqual(status["unaddressed_markers"], [919])
+        self.assertEqual(status["observed_widths"][0] + 4, report["samples"][0])
+
     def test_graph_uses_same_dry_state_and_exact_independent_axes(self):
         before, after = headers(), headers()
         for block in (0, 1):
