@@ -177,6 +177,21 @@ def indicators(data, car):
         ]
     if "cases" in data:
         rows = list(data["cases"].values())
+        if data.get("schema") == "physics-comparison/1":
+            return [
+                ("Cases", str(len(rows))),
+                *[
+                    (name, str(sum(r["status"] == name for r in rows)))
+                    for name in ("Passed", "Failed", "Inconclusive")
+                ],
+            ]
+        if data.get("schema") == "physics-experiment/1":
+            return [
+                ("Cases", str(len(rows))),
+                ("Numerical pass", str(sum(r["status"] == "Passed" for r in rows))),
+                ("Physical review", str(sum(r["physical_status"] == "Inconclusive" for r in rows))),
+                ("Force excess", str(sum(r["metrics"]["lateral_excess_count"] > 0 for r in rows))),
+            ]
         return [
             ("Cases", str(len(rows))),
             ("Passed", str(sum(r["status"] == "Passed" for r in rows))),
@@ -250,7 +265,7 @@ def review_rows(data):
         yield ("Missing", "Resource", resource)
     for check, value in data.get("checks", {}).items():
         state = "Passed" if value is True else ("Failed" if value is False else "Unknown")
-        yield (state, "Trajectory", check.replace("_", " "))
+        yield (state, "Physics" if data.get("operation") == "experiment" else "Trajectory", check.replace("_", " "))
     if "solver" in data:
         solver = data["solver"]
         yield (
@@ -266,7 +281,47 @@ def review_rows(data):
             f"{info['changed_resources']} changed resources, {info['unchanged_fragments']} untouched fragments",
         )
         yield ("Info", "SHA-256", info["sha256"])
+    if data.get("schema") == "physics-experiment/1":
+        yield ("Info", "Force model", data["model"]["id"] + "   /   " + data["model"]["evidence"])
+        yield ("Review", "Resolution", f"5 m vs 2.5 m   /   MAE {data['resolution']['mae_mps']:.5g} m/s")
     for case, values in data.get("cases", {}).items():
+        if data.get("schema") == "physics-comparison/1":
+            desc = f"Time difference {values['delta_s']:+.9g} s"
+            if values["reasons"]:
+                desc += "   /   " + ", ".join(reason.replace("_", " ") for reason in values["reasons"])
+            yield (values["status"], case, desc)
+            for key, label in (
+                ("physical_error_mps", "Absolute speed error"),
+                ("lateral_demand_excess_n", "Excess force"),
+            ):
+                metric = values["metrics"].get(key)
+                if metric and (metric["delta"] or values["physical_status"] == "Inconclusive"):
+                    yield (
+                        metric["status"],
+                        case,
+                        f"{label} {metric['before']:.6g} to {metric['after']:.6g} {metric['unit']}",
+                    )
+            continue
+        if data.get("schema") == "physics-experiment/1":
+            m = values["metrics"]
+            yield (
+                values["status"],
+                case,
+                f"{m['lap_s']:.5f} s   /   {m['stations']} stations   /   residual {m['residual_mps']:.3g} m/s",
+            )
+            if values["physical_status"] == "Inconclusive":
+                yield (
+                    "Review",
+                    case,
+                    f"Independent speed error {values['analytical']['physical_error_mps']:.6g} m/s",
+                )
+            if m["lateral_excess_count"]:
+                yield (
+                    "Review",
+                    case,
+                    f"Demand exceeds available lateral force by up to {m['lateral_demand_excess_n']:.6g} N",
+                )
+            continue
         if "delta_s" in values:
             desc = f"Time difference {values['delta_s']:+.9g} s"
         else:

@@ -105,7 +105,8 @@ def qss_apex_speeds(car, mass, grip, kh, kn, cos_att, bank_support, wb, lift):
 def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficiency,
                ers_mode, eb, barometric_pressure, closed, v_entry, v_exit,
                speed_cap_mps, local_grip_scale, ers_power_fraction, periodic_flying_lap,
-               phi_in, drag_coefficient, activation, power_policy, drive_lut, split_supported):
+               phi_in, drag_coefficient, activation, power_policy, drive_lut, split_supported,
+               lateral_model=None):
     """Solve an already sampled arc with explicit aerodynamic and energy policies."""
     stations = np.asarray(grid['stations_m'], dtype=float)
     total_len = float(grid['length_m'])
@@ -144,9 +145,16 @@ def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficienc
     cos_att = np.cos(theta) * np.cos(phi_in)
     bank_support = np.cos(theta) * np.sin(phi_in)
     normal_curvature = kap_v + kap_h * np.sin(phi_in)
+    # Keep horizontal kinematics, normal load, and wheelbase correction separate
+    # from the optional projection of the lateral component of tyre demand.
+    force_k = kap_h
+    if lateral_model is not None:
+        force_k = np.asarray(lateral_model.curvature(kap_h, phi_in), dtype=float)
+        if force_k.shape != (n,) or not np.isfinite(force_k).all() or (force_k < 0.).any():
+            raise ValueError("Invalid lateral force curvature")
     wb = 1.0 / (1.0 + k_wb * kap_h)
     v_ap = qss_apex_speeds(car_profile, m, grip_scale if nodes is None else nodes,
-                           kap_h, normal_curvature, cos_att, bank_support, wb, q_aero * cl_arr)
+                           force_k, normal_curvature, cos_att, bank_support, wb, q_aero * cl_arr)
 
     if speed_cap_mps is not None:
         v_ap = np.minimum(v_ap, np.broadcast_to(np.asarray(speed_cap_mps, dtype=float), (n,)))
@@ -192,7 +200,7 @@ def solve_grid(grid, car_profile, *, wing_setup, grip_scale, m, engine_efficienc
     g_sth = (GRAVITY * np.sin(theta)).tolist()
     mg_cs = (m * GRAVITY * bank_support).tolist()
     kv_eff = normal_curvature.tolist()
-    kh_l = kap_h.tolist()
+    kh_l = force_k.tolist()
     q_cl = (q_aero * cl_arr).tolist()
     q_cd = (q_drag * cd_arr).tolist()
     q_cl0, q_cd0 = q_aero * cl0_s, q_drag * cd0_s

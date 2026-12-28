@@ -63,6 +63,7 @@ def shareable(data):
     choices = {
         "operation": (
             "games",
+            "models",
             "detect",
             "inspect",
             "validate",

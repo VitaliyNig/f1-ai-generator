@@ -10,6 +10,10 @@ Keep independent baseline, native, telemetry and analytical references. Separate
 
 Record both commit SHAs, model versions, commands, seed when relevant, input hashes, OS, CPU, dependencies, initial state and timings. Keep raw resources local. Benchmark and threshold changes need independent approval.
 
+## Extended level B
+
+Use [the physics lab](docs/PHYSICS_LAB.md) for extended analytical, sensitivity, convergence and disturbance checks. Keep the original six-case benchmark for comparisons with early versions. The two schemas cannot be mixed. [RFC 0001](research/0001-lateral-projection.md) pre-registers the acceptance rules.
+
 ## Hosted runs
 
 A candidate job runs both test suites against the candidate and passes only the base64-encoded numerical report to a new hosted runner. The second job checks the candidate revision and size, recreates the reference results and uses the reference comparator. The numerical-evidence artifact contains before.json, after.json and comparison.json. PRs use the base SHA. Only the initial charter commit lacks executable code, so that comparison is marked Not Tested and uses the first tested preview (b17e608) as a separate reference. Push runs use that same fixed preview. A synthetic pass alone never authorizes promotion.

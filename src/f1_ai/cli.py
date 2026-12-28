@@ -11,6 +11,7 @@ import time
 from . import __version__, API_VERSION, CORE_VERSION
 from .api import adapter
 from .catalog import GAMES
+from .core.models import DEFAULT_LATERAL, LAWS, LATERAL_IDS
 from .files import preflight
 from .jobs import Cancelled, JobLog, diagnostic, write_report
 
@@ -81,6 +82,12 @@ def execute(args, *, progress=None):
     from . import benchmarks
 
     op = args.command
+    if op == "models":
+        return dict(models=[law.describe() for law in LAWS], default=DEFAULT_LATERAL)
+    if op == "experiment":
+        from .experiments.measure import experiment
+
+        return experiment(args.model, repeats=args.repeats, progress=progress)
     if op == "benchmark":
         return benchmarks.benchmark()
     if op == "compare":
@@ -192,6 +199,7 @@ def execute(args, *, progress=None):
             pressure=args.pressure,
             team=args.team,
             qualifying=args.qualifying,
+            model=args.model,
             pit_speeds=args.pit,
             progress=progress,
         )
@@ -236,7 +244,11 @@ def parser(parser_class=argparse.ArgumentParser):
 
     commands.add_parser("gui", help="Open the desktop workspace")
     add("games")
+    add("models")
     add("benchmark")
+    experiment = add("experiment")
+    experiment.add_argument("--model", default=DEFAULT_LATERAL, choices=LATERAL_IDS)
+    experiment.add_argument("--repeats", type=int, default=3, help="Timed runs per case, 3 to 20")
     add("detect").add_argument("game", type=Path)
     for name in ("inspect", "validate", "optimize", "profiles"):
         cmd = add(name)
@@ -249,6 +261,12 @@ def parser(parser_class=argparse.ArgumentParser):
     cmd.add_argument("--fuel", type=float, default=0.0)
     cmd.add_argument("--grip", type=float, default=1.0)
     cmd.add_argument("--pit", type=float, nargs=3, metavar=("CAP", "ENTRY", "EXIT"), help="Pit sensitivity in m/s")
+    cmd.add_argument(
+        "--model",
+        default=DEFAULT_LATERAL,
+        choices=LATERAL_IDS,
+        help="Lateral force law for main speed analysis only",
+    )
     cmd.add_argument("--qualifying", action="store_true", help="Constrain ERS work on a flying lap")
     study = add("trajectory")
     study.add_argument("package", type=Path)
@@ -347,6 +365,19 @@ def summary(data):
             "evidence",
         )
     }
+    if data.get("schema") in ("physics-experiment/1", "physics-comparison/1"):
+        small["cases"] = {}
+        for case, values in data["cases"].items():
+            record = {k: values[k] for k in ("status", "delta_s", "physical_status", "reasons") if k in values}
+            if "analytical" in values:
+                record.update(
+                    lap_s=values["metrics"]["lap_s"],
+                    physical_error_mps=values["analytical"].get("physical_error_mps"),
+                    force_excess_n=values["metrics"]["lateral_demand_excess_n"],
+                )
+            elif "physical_error_mps" in values["metrics"]:
+                record.update(physical_error_change_mps=values["metrics"]["physical_error_mps"]["delta"])
+            small["cases"][case] = record
     if "evidence" in data:
         info = data["evidence"]
         small["evidence"] = {

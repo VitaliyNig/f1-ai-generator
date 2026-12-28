@@ -84,10 +84,16 @@ ACTIONS = {
         "Run local numerical checks on synthetic circuits. No track files or game required.",
         (),
     ),
+    "experiment": Action(
+        "Physics lab",
+        "Run experiment",
+        "Measure one lateral force model on synthetic circuits and analytical controls. Save JSON to compare.",
+        (),
+    ),
     "compare": Action(
         "Compare versions",
         "Compare results",
-        "Compare compatible JSON reports produced by the benchmark command.",
+        "Compare two compatible benchmark reports or two physics experiments.",
         ("before", "after"),
     ),
 }
@@ -138,7 +144,11 @@ def command(operation, fields):
         if fields.get("wing") not in (None, "", "Configured"):
             option("wing")
 
-    if operation == "profiles":
+    if operation == "experiment":
+        option("model")
+        option("repeats")
+    elif operation == "profiles":
+        option("model")
         option("grip")
         option("fuel")
         toggle("qualifying")

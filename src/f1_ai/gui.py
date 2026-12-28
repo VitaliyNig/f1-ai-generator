@@ -7,6 +7,7 @@ from tkinter import filedialog, ttk
 
 from . import __version__, desktop, review
 from .catalog import GAMES
+from .core.models import DEFAULT_LATERAL, LATERAL_IDS
 from .charts import (
     ACCENT,
     BG,
@@ -582,11 +583,21 @@ class Window:
             if op == "profiles":
                 self._option("fuel", "Fuel (kg)", "0")
                 self._option("grip", "Grip scale", "1")
-                self._check("qualifying", "Qualifying ERS")
+                self._option("model", "Lateral force", DEFAULT_LATERAL, LATERAL_IDS, True)
+                if self.variable("model").get() == DEFAULT_LATERAL:
+                    self._check("qualifying", "Qualifying ERS")
+                else:
+                    label(
+                        self.form,
+                        "Experimental main profile. Qualifying and pit analysis use the reference model only.",
+                        fg=ORANGE,
+                        wraplength=265,
+                        font=SMALL,
+                    ).pack(fill="x", pady=6)
             self._check("advanced", "Advanced settings", True)
             if self.variable("advanced").get():
                 self._option("pressure", "Pressure ratio")
-                if op == "profiles":
+                if op == "profiles" and self.variable("model").get() == DEFAULT_LATERAL:
                     self._heading("Pit sensitivity in m/s")
                     for key, title in (("pit_cap", "Limit"), ("pit_entry", "Entry"), ("pit_exit", "Exit")):
                         self._option(key, title)
@@ -616,6 +627,16 @@ class Window:
             else:
                 note = "Verification only. Inputs up to 2 GiB can be checked in memory."
             label(self.form, note, fg=ORANGE, wraplength=265, font=SMALL).pack(fill="x", pady=6)
+        elif op == "experiment":
+            self._option("model", "Lateral force", DEFAULT_LATERAL, LATERAL_IDS)
+            self._option("repeats", "Timed runs", "3", ("3", "5", "10", "20"))
+            label(
+                self.form,
+                "Review each physical discrepancy. Run the other model with the same repeat count, save both reports and use Compare versions.",
+                fg=MUTED,
+                wraplength=265,
+                font=SMALL,
+            ).pack(fill="x", pady=6)
         elif op == "telemetry":
             self._option("format", "CSV format", "aligned", ("aligned", "ai"), True)
             self._heading("Profile vehicle")
@@ -823,7 +844,7 @@ class Window:
             )
         tab = (
             "Checks"
-            if data.get("error") or name in ("detect", "benchmark", "compare", "export")
+            if data.get("error") or name in ("detect", "benchmark", "experiment", "compare", "export")
             else (
                 "Graphs"
                 if self.views and name not in ("optimize", "trajectory")

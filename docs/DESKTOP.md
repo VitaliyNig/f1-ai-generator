@@ -20,7 +20,8 @@ Open the local Windows preview by starting `f1-ai.exe` without arguments. Keep i
 | Corridor line | Fits an experimental minimum-curvature trajectory without game data. |
 | Racing line | Select auto, CasADi with IPOPT or the fallback. Inspect the continuous solution, optional transfer into native gates, lap estimates, convergence, checks and unsupported contacts. No candidate can overwrite a package. |
 | Telemetry | Select a saved profile, a vehicle and the [CSV format](TELEMETRY.md). Use aligned for one SI lap or ai for a recorded cohort in km/h. Optionally add an independent session and test a constant offset. Inspect both graphs and the validation changes under Checks. Paired qualifying replay uses the CLI. |
-| Compare versions | Select two compatible benchmark JSON files. Differences are shown per case. |
+| Physics lab | Choose a lateral force law and a repeat count. Review the [numerical and physical checks](PHYSICS_LAB.md) independently. |
+| Compare versions | Select two compatible benchmark or physics experiment JSON files. Differences are shown per case. |
 | Package export | The default performs an in-memory dry run. The package source, controller binding and repair switches determine which changes are permitted. Review [the export contract](EXPORT.md) before enabling writes. |
 
 The full roster, team and class filters apply to fragment generation and strategy. Package export independently requires the complete supported roster, using the configured track setup. A faster experimental line, different wing or partial result in another tab cannot leak into an export.

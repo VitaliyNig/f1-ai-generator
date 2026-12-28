@@ -1634,6 +1634,7 @@ def solve_qss_3d(
     ers_power_fraction: float = 1.0,
     periodic_flying_lap: bool = False,
     maintrack_spline_pts: np.ndarray | None = None,
+    lateral_model=None,
 ) -> SpeedSolution3D:
     """Solve 3D quasi-steady-state speed profile on a 5.0 m grid (< 8 ms for 1000 nodes)."""
     if not (math.isfinite(grip_scale) and grip_scale > 0.0):
@@ -1673,7 +1674,7 @@ def solve_qss_3d(
         ers_power_fraction=ers_power_fraction, periodic_flying_lap=periodic_flying_lap,
         phi_in=bank, drag_coefficient=drag, activation=activation,
         power_policy=(mode, params, _qss_ers_limits), drive_lut=drive_lut,
-        split_supported=car_profile.supports_xmode,
+        split_supported=car_profile.supports_xmode, lateral_model=lateral_model,
     )
 
 

@@ -50,6 +50,8 @@ For a verified standalone ZIP or an in-memory dry run, see [Exporting a Swofty t
 
 ### Automation, progress and cancellation
 
+For synthetic physics comparisons use [`f1-ai experiment`](PHYSICS_LAB.md). `f1-ai models` lists explicit lateral model choices for experiments and main profiles. Other calculations keep their existing force law.
+
 Run `f1-ai games` to see implemented adapters. The offline package commands accept `--game-id f1_25`. Select a supported installation with `--game DIR` and check its version and capabilities with `detect DIR`. Repeat detection after any update.
 
 Commands write one JSON result to stdout. Use `--human` to show a compact summary and `--out run.json` for the detailed local result. Use distinct, new filenames in existing directories outside the specified game installation. Existing packages, reports, output folders and diagnostic archives are never overwritten. Invalid options and execution errors produce a final JSON error on stderr.

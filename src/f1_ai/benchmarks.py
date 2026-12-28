@@ -98,6 +98,11 @@ def benchmark():
 
 
 def compare(before, after):
+    if any(x.get("schema") == "physics-experiment/1" for x in (before,after)):
+        from .experiments.comparison import compare as compare_physics
+        return compare_physics(before,after)
+    if before.get("schema")!=1 or after.get("schema")!=1:
+        raise ValueError("Expected two benchmark reports or two physics experiments")
     if any(before.get(k) != after.get(k) for k in ("schema", "model", "game", "machine", "numpy", "scipy", "python")):
         raise ValueError("Incompatible benchmark scope")
     if not before["cases"] or before["cases"].keys() != after["cases"].keys():

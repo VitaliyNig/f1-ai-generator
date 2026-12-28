@@ -116,12 +116,18 @@ def braking(solution):
 
 
 def profiles(package, fleet, *, fuel_kg=0., grip=1., pressure=None, wing=None,
-             team=None, qualifying=False, pit_speeds=None, progress=None):
+             team=None, qualifying=False, pit_speeds=None, progress=None, model="reference/1"):
+    from ...core.models import DEFAULT_LATERAL, lateral_law
+    law = lateral_law(model)
+    if law.key != DEFAULT_LATERAL and (qualifying or pit_speeds):
+        raise ValueError("Experimental models are limited to main speed profiles without qualifying ERS or pit sensitivity")
     m = package.manifest
     grid = main_grid(package)
     params = {r["path"]: r["value"] for r in m["activation"]["track_overrides"]}
     warnings = ["Diagnostic QSS only. No TRN contact certification or active aero zones.",
                 "Deceleration intervals below -1 m/s² exclude the seam and are not native brake markers."]
+    if law.key != DEFAULT_LATERAL:
+        warnings.append("Experimental lateral demand. No export or qualifying model has changed.")
     if pressure is None:
         if "barometricReferencePressure" not in params:
             warnings.append("Pressure unavailable. Using reference pressure ratio 1.0.")
@@ -156,7 +162,8 @@ def profiles(package, fleet, *, fuel_kg=0., grip=1., pressure=None, wing=None,
                 energy = budget["ers"]
             else:
                 sol = vd.solve_qss_3d(grid, car, wing, grip_scale=grip, fuel_kg=fuel_kg,
-                                      barometric_pressure=pressure, periodic_flying_lap=True)
+                                      barometric_pressure=pressure, periodic_flying_lap=True,
+                                      lateral_model=None if law.key == DEFAULT_LATERAL else law)
             if not (sol.cycle_residual_mps < 1e-5 and np.isfinite(sol.lap_time_s)
                     and np.all(sol.speed_mps > 0) and np.all(sol.normal_load_n > 0)):
                 raise ValueError("Invalid QSS output or non-converged flying lap")
@@ -168,6 +175,6 @@ def profiles(package, fleet, *, fuel_kg=0., grip=1., pressure=None, wing=None,
         raise ValueError("No matching VTF team")
     if progress:
         progress(len(result), total, "Vehicle calculations complete")
-    return dict(profiles=result, settings=dict(**conditions, wing=wing, qualifying=qualifying, pit_speeds=pit_speeds),
+    return dict(profiles=result, settings=dict(**conditions, lateral_model=law.key, wing=wing, qualifying=qualifying, pit_speeds=pit_speeds),
                 stations_m=grid["stations_m"].tolist(), length_m=grid["length_m"],
                 **route_view(package.roots["AISplineData"], grid), warnings=warnings)
