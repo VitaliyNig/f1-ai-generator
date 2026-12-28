@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from f1_ai.files import output_tree
-from f1_ai.games.f1_25 import bxml, native, synthesis, vp_times as vp
+from f1_ai.games.f1_25 import analysis, bxml, native, synthesis, vp_times as vp
 from f1_ai.games.f1_25.formats import parse_bxml
 from f1_ai.swofty import Package
 
@@ -62,6 +62,37 @@ def compute():
 
 
 class NativeTests(unittest.TestCase):
+    def test_graph_uses_same_dry_state_and_exact_independent_axes(self):
+        before, after = headers(), headers()
+        for block in (0, 1):
+            hd, clock = before[block][2][0]
+            for mass in (980., 770., 820.):
+                key = (*hd[:5], mass, hd[6])
+                before[block][2].append((key, clock))
+                after[block][2].append((key, clock * 2.))
+        axes = ([0., 4., 7., 13., 15.], [0., 5., 10.])
+        chart = analysis.clock_view(before, after, axes)
+        self.assertEqual((chart["index"], chart["mass_kg"]), (4, 820.))
+        self.assertEqual(chart["main"]["before_mps"], [4., 3., 6., 2.])
+        self.assertEqual(chart["main"]["after_mps"], [2., 1.5, 3., 1.])
+        self.assertEqual(chart["pit_1"]["after_mps"], [2.5, 2.5])
+        self.assertEqual(chart["pit_1"]["stations_m"], [2.5, 7.5])
+        self.assertEqual(chart["pit_1"]["delta_s"], 2.)
+        after[1][2].reverse()
+        with self.assertRaises(ValueError):
+            analysis.clock_view(before, after, axes)
+
+    def test_marker_plot_keeps_pit_only_gates_off_main_axis(self):
+        package = ellipse()
+        root = package.roots["AISplineData"]
+        grid = analysis.main_grid(package)
+        ET.SubElement(root.find("brake_lines"), "brake_line", id="911", gate_id="9000")
+        markers = analysis.route_view(root, grid)["brake_points"]
+        self.assertEqual([x["id"] for x in markers], [0, 1, 910, 911])
+        self.assertEqual(markers[1]["station_m"], grid["gate_stations_m"][40])
+        self.assertIsNone(markers[-1]["station_m"])
+        self.assertIsNone(markers[-1]["position_m"])
+
     def test_synthesis_preserves_roster_and_measured_pit_axis(self):
         files, row = compute()
         self.assertEqual(row["samples"], [126, 42])

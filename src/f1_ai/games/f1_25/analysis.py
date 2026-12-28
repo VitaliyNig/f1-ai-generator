@@ -52,6 +52,54 @@ def main_grid(package):
     return vd.sample_track_grid_5m(root)
 
 
+def route_view(root, grid=None):
+    """Locate native brake references on main gates, without inventing pit distances."""
+    original, _ = route(root)
+    links = {int(link.get("id")): link for link in root.find("links")}
+    main, = [r for r in root.find("routes") if r.get("type") == "track"]
+    gates = {int(links[k].get("to_gate")): i for i, k in
+             enumerate(range(int(main.get("from_link")), int(main.get("to_link")) + 1))}
+    markers = []
+    for marker in root.findall("./brake_lines/brake_line"):
+        gate = int(marker.get("gate_id"))
+        idx = gates.get(gate)
+        point = original[idx].tolist() if idx is not None else None
+        station = float(grid["gate_stations_m"][idx]) if grid is not None and idx is not None else None
+        markers.append(dict(id=int(marker.get("id")), gate=gate, position_m=point, station_m=station))
+    return dict(points_m=(original if grid is None else grid["points_xyz"]).tolist(), brake_points=markers)
+
+
+def clock_view(before, after, axes):
+    """Use the same physical state for both clocks. Compute interval means in float64."""
+    rows = before[0][2]
+    choices = sorted((hd[5], i) for i, (hd, _) in enumerate(rows)
+                     if hd[0] == 0 and abs(hd[1] - 1.) < .05 and abs(hd[2] - 1.) < .001
+                     and hd[4] == 0 and abs(hd[6] - 1.) < .001)
+    index = choices[(len(choices)-1)//2][1] if choices else 0
+    header = rows[index][0]
+    view = dict(index=index, header=list(header), mass_kg=float(header[5]),
+                selection="dry_lower_median_mass" if choices else "first_available")
+    for block, name in enumerate(("main", "pit_1")):
+        old_header, old = before[block][2][index]
+        new_header, new = after[block][2][index]
+        axis = np.asarray(axes[block], dtype=float)
+        if old_header != header or new_header != header or len(old) != len(new) or len(old) != len(axis):
+            raise ValueError("Incompatible VP comparison")
+        ds = np.diff(axis)
+        if not (np.isfinite(axis).all() and (ds > 0).all()):
+            raise ValueError("The VP comparison needs increasing distance")
+        row = dict(stations_m=((axis[1:] + axis[:-1]) * .5).tolist())
+        for label, clock in (("before", old), ("after", new)):
+            dt = np.diff(np.asarray(clock, dtype=float))
+            if not (np.isfinite(dt).all() and (dt > 0).all()):
+                raise ValueError("The VP comparison needs increasing timestamps")
+            row[label + "_mps"] = (ds / dt).tolist()
+            row[label + "_s"] = float(clock[-1])
+        row["delta_s"] = row["after_s"] - row["before_s"]
+        view[name] = row
+    return view
+
+
 def candidate(package):
     original, circuit = route(package.roots["AISplineData"])
     return dict(original_m=original.tolist(), candidate_m=optimize(circuit).tolist(),
@@ -122,4 +170,4 @@ def profiles(package, fleet, *, fuel_kg=0., grip=1., pressure=None, wing=None,
         progress(len(result), total, "Vehicle calculations complete")
     return dict(profiles=result, settings=dict(**conditions, wing=wing, qualifying=qualifying, pit_speeds=pit_speeds),
                 stations_m=grid["stations_m"].tolist(), length_m=grid["length_m"],
-                points_m=grid["points_xyz"].tolist(), warnings=warnings)
+                **route_view(package.roots["AISplineData"], grid), warnings=warnings)

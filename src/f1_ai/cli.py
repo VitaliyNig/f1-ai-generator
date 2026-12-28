@@ -91,6 +91,7 @@ def execute(args, *, progress=None):
             repair_pit=args.repair_pit,
             align_controllers=args.align_controllers,
             repair_zones=args.repair_zones,
+            plot_data=args.plot_data,
             progress=progress,
         )
     if op in ("generate", "strategy"):
@@ -108,12 +109,13 @@ def execute(args, *, progress=None):
             strategy=args.strategy,
             mode=args.mode or ("measured" if args.strategy else "geometry"),
             complete_roster=args.complete_roster,
+            plot_data=args.plot_data,
             progress=progress,
         )
     if op == "detect":
         return asdict(game.detect(args.game))
     from .swofty import inspect
-    from .games.f1_25.analysis import candidate, main_grid, profiles
+    from .games.f1_25.analysis import candidate, main_grid, profiles, route_view
 
     start = time.perf_counter()
     if progress:
@@ -122,9 +124,16 @@ def execute(args, *, progress=None):
     result = package.summary()
     result["timing_s"] = dict(inspect=time.perf_counter() - start)
     if op == "inspect":
+        if args.plot_data and "AISplineData" in package.roots:
+            try:
+                result["plot"] = route_view(package.roots["AISplineData"])
+            except (KeyError, AttributeError, IndexError, TypeError, ValueError):
+                result["warnings"] = ["Cannot plot this route. Run validate for the first geometry error."]
         return result
     if op == "validate":
         grid = main_grid(package)
+        if args.plot_data:
+            result["plot"] = route_view(package.roots["AISplineData"], grid)
         result.update(
             length_m=grid["length_m"],
             status="Passed" if not result["missing"] else "Failed",
@@ -190,6 +199,8 @@ def parser(parser_class=argparse.ArgumentParser):
             "export",
         ):
             command.add_argument("--game-id", choices=("f1_25",), default="f1_25")
+        if name in ("inspect", "validate", "generate", "strategy", "export"):
+            command.add_argument("--plot-data", action="store_true", help="Include local route and VP plot data")
         return command
 
     add("games")
@@ -272,6 +283,8 @@ def summary(data):
         if k
         not in (
             "events",
+            "plot",
+            "brake_points",
             "fuel_plan",
             "resource_changes",
             "vehicles",

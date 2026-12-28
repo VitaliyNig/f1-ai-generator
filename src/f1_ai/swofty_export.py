@@ -138,7 +138,7 @@ def _verify(source, path, erp, edits, metadata, signatures, *, track_policy=Fals
 
 
 def export(
-    path, game, destination, *, repair_pit=False, align_controllers=False, repair_zones=False, progress=None
+    path, game, destination, *, repair_pit=False, align_controllers=False, repair_zones=False, progress=None, plot_data=False
 ):
     """Compute and verify a new package. Pass None for a bounded, in-memory verification only."""
     path = Path(path)
@@ -157,7 +157,8 @@ def export(
         progress(0, 0, "Reading package and vehicle data")
     started = time.perf_counter()
     job = native.prepare(
-        path, game, mode="measured", strategy=True, complete_roster=True, for_export=True, repair_pit=repair_pit
+        path, game, mode="measured", strategy=True, complete_roster=True, for_export=True, repair_pit=repair_pit,
+        plot_data=plot_data
     )
     plan = export_plan.Edits(job)
     manifest = job.package.manifest

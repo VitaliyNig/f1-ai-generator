@@ -8,7 +8,7 @@ import numpy as np
 import xml.etree.ElementTree as ET
 
 from . import bxml, dynamics as vd, pit, synthesis as model, vp_times as vp
-from .analysis import route
+from .analysis import clock_view, route, route_view
 from .strategy_job import Strategy, TYPES
 from . import AUXILIARY, CLASSES, pit_limits
 from .conditions import CONTROL, SC, prepare as prepare_conditions
@@ -194,6 +194,7 @@ class Job:
     report: dict
     strategy: object = None
     added_ids: frozenset[int] = frozenset()
+    plot_data: bool = False
 
     def solve(self, key, *, include_strategy=True):
         data = self.inputs[key]
@@ -206,6 +207,12 @@ class Job:
                             wing=self.settings["wing"], pressure=self.settings["pressure"],
                             options=controls, added_ids=self.added_ids)
         row.update(note, vtf_sha256=self.sources.get(key))
+        if self.plot_data and "vp_times" in files:
+            before, after = vp.decode(data["VPTimes"]["data"][0]), vp.decode(files["vp_times"])
+            count = len(after[0][2][0][1])
+            axes = (model.vp_main_stations(self.geometry[0], self.grids[0], count),
+                    self.grids[1]["stations_m"])
+            row["clock_view"] = clock_view(before, after, axes)
         if include_strategy and self.strategy is not None and car.package != SC:
             extra, row["strategy"] = self.strategy.solve(key, files["vp_times"])
             files.update(extra)
@@ -218,7 +225,7 @@ class Job:
 
 def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=None,
             pressure=None, mode="geometry", complete_roster=False, strategy=False,
-            for_export=False, repair_pit=False):
+            for_export=False, repair_pit=False, plot_data=False):
     """Bind the complete calculation to one package, build and set of hardware inputs."""
     start = time.perf_counter()
     if mode not in ("geometry", "measured"):
@@ -336,7 +343,8 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
         report.update(layout=preflight, export_supported=True)
     if conditions:
         report["conditions"] = conditions.report
-    job = Job(package, build, inputs, geometry, grids, cars, sources, settings, conditions, report)
+    job = Job(package, build, inputs, geometry, grids, cars, sources, settings, conditions, report,
+              plot_data=plot_data)
     if strategy:
         settings.update(strategy=True, complete_roster=complete_roster)
         job.strategy = Strategy(job)
@@ -355,6 +363,11 @@ def solve_all(job, *, output=None, progress=None, collect=None):
     """Use one calculation and one set of checks for fragments and package export."""
     ready = time.perf_counter()
     report = job.report
+    if getattr(job, "plot_data", False):
+        # A coverage correction can add brake markers between two full solves.
+        report["plot"] = dict(route_view(job.geometry[0], job.grids[0]),
+                              pit_points_m=job.grids[1]["points_xyz"].tolist(),
+                              limiter_m=[float(f * job.grids[1]["length_m"]) for f in job.geometry[3]])
     with output_tree(output) as directory:
         for i, key in enumerate(sorted(job.inputs)):
             if progress:

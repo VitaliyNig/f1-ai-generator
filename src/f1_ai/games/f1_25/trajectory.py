@@ -187,6 +187,7 @@ def prepare(
         pressure_source=pressure_source,
         wing_source=wing_source,
         gate_ids=ids,
+        brake_points=analysis.route_view(root)["brake_points"],
         protected_gate_ids=np.asarray(ids)[lock].tolist(),
     )
     (template,) = (tuple(r["data"]) for r in package.records.values() if r["type"] == "AISplineData")

@@ -69,6 +69,12 @@ With `--progress`, stderr carries one JSON event per line. Each event includes e
 
 An explicit `--backend casadi` requires an importable solver. Check convergence, the backend actually used, the solver status and the line review separately. With `auto`, the solver may select a fallback. Only a verified solver result counts as evidence for that backend.
 
+### Inspecting native clocks
+
+Use `--plot-data` with `inspect`, `validate`, `generate`, `strategy` or `export` to include additional local plot data. Inspection can show main gate positions without requiring a complete calculation. Gate references outside the main cycle have no inferred main distance. Profile deceleration bands use a longitudinal acceleration below −1 m/s². They are distinct from native brake markers.
+
+A native comparison uses the same VP header in the original and generated data on both routes. The displayed row uses the lower median mass among dry race rows near nominal efficiency, difficulty and grip with ERS mode zero. With no such row, the first available state is explicitly identified. Each plotted speed is the interval distance divided by the difference of the two serialized timestamps. Main distances follow the native lookup mapped onto the physical line. Pit intervals use the open `pit_1` axis at 5 m spacing. The displayed final timestamp belongs to that row. The summary lap time is a separate median over representative clocks. Safety vehicles have brake settings only.
+
 ### Private reports and support
 
 The local JSON may contain geometry, vehicle identifiers, native hashes, timings, private paths in error descriptions and performance curves. Keep it local. A diagnostic ZIP is created only on request. It contains `diagnostic.json` and `summary.txt` from the same restricted set of version identifiers, game build fingerprint, operation, status, timings, counts, residuals and solver fields. It omits free text, event labels, paths, track names, car names, telemetry, curves, archive contents and raw exceptions. Review both entries before sharing. Nothing is sent automatically.
