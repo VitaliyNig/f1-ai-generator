@@ -10,4 +10,41 @@ This implementation reads ERP resources directly. The local database reader foll
 
 Install the wheel in a clean Python 3.14 environment on Windows. Verify its SHA-256, run the synthetic benchmark, and inspect a locally authorized track. Record OS, CPU, Python versions, game executable identification and adapter capabilities. Run a dry profile, qualifying ERS and the viewer. Test cancellation and unsupported inputs. Keep originals read-only, compare their SHA-256 before and after, and review the diagnostic ZIP manually. Do not send game assets or a full report. Record whether each step passed, failed or was untested. External validation remains open.
 
-The optional local Windows preview is a separate, unsigned PyInstaller folder. It bundles Python, Tcl/Tk, NumPy and SciPy, excludes CasADi and uses the CLI as the GUI worker. Review the collected notices and each bundled DLL before any redistribution. Use the entire folder, verify SHA256SUMS.txt, then open f1-ai.exe without arguments for the GUI or pass CLI arguments. Build with tools/build-preview.ps1 and explicit Python, Work and Output paths. Do not pack on a machine containing unrelated optional dependencies for public release.
+## Windows preview
+
+The Windows folder is a local, unsigned PyInstaller build. It works offline with its packaged Python 3.14 runtime, Tcl/Tk, NumPy and SciPy. It never contains an editor, game files, telemetry or example track archives. It requires a 64-bit Windows installation. For measured calculations use a local supported installation and a compatible Swofty ZIP. Keep the whole directory together. Opening `f1-ai.exe` starts the interface. Use the same executable from a terminal for all CLI commands.
+
+```powershell
+.\f1-ai\f1-ai.exe --version
+.\f1-ai\f1-ai.exe games
+.\f1-ai\f1-ai.exe benchmark --out synthetic.json --human
+.\f1-ai\f1-ai.exe inspect $track
+.\f1-ai\f1-ai.exe detect $game
+.\f1-ai\f1-ai.exe export $track --game $game --verify-only --out review.json --human
+```
+
+The Python wheel in the parent folder supports an independent installation. It contains source modules and the project license. Install it with Python 3.14 using `pip install` and the desired wheel filename. Install the optional `ocp` extra for IPOPT. For offline installation, supply a local wheel directory with compatible dependencies using `--no-index --find-links`. Keep previously tested builds in separate folders or environments. Switch back by selecting an earlier executable or its exact wheel in a separate environment. There is no stable release yet.
+
+## Build and verification
+
+From a clean source revision use a Windows x64 Python 3.14 environment with the runtime requirements, setuptools, PyInstaller and pefile installed. Use fresh build and output directories. Wheel construction uses local dependencies without network access or build isolation. The wheel is built from tracked sources at the recorded commit. Every installed source entry must match. The default executable supports the deterministic fallback solver. The local-only option includes CasADi and the IPOPT plugin.
+
+```powershell
+.\tools\build-preview.ps1 -Python $python -Work $scratch -Output $preview -LocalSolver
+.\tools\verify-preview.ps1 -Output $preview
+```
+
+`WHEEL-SHA256.txt` covers the wheel. `SHA256SUMS.txt` covers every file under `f1-ai` using names relative to that folder. The verifier checks the file inventory in both directions. The checksums can reveal damage or an unintended change. They cannot establish who published the build. Do not equate reproducible wheel output with a reproducible Windows binary.
+
+## Component review
+
+| Boundary | Evidence | Remaining work before redistribution |
+| --- | --- | --- |
+| Python and GUI | The local interpreter license and discovered Tk license files are in `notices`. See [Python terms](https://www.python.org/psf/license/). | Review the exact runtime DLLs, Tcl, OpenSSL, zlib, libffi and Microsoft runtime notices. |
+| NumPy and SciPy | The builder copies installed distribution notices, including numerical libraries where supplied. | Reconcile actual BLAS and compiler runtime DLLs against the notices. |
+| Freezer | PyInstaller supplies a [license exception for bundled applications](https://pyinstaller.org/en/stable/license.html). The local package license is included. | Verify the particular bootloader and any custom hooks. |
+| CasADi | Installed wheel metadata declares LGPL v3 or later. [Project license](https://github.com/casadi/casadi/blob/main/LICENSE.txt). The solver remains a separate, replaceable directory in `_internal/casadi`. | Verify the matching source, notices and replacement workflow before distribution. |
+| IPOPT and sparse solvers | [IPOPT documentation](https://coin-or.github.io/Ipopt/) describes its EPL license. The local wheel ships EPL 2.0 notices under IPOPT and MUMPS and an EPL 1.0 notice under METIS. | Review the exact binaries, wrappers, upstream source and any additional linked components. A wrapper notice alone is insufficient. |
+| Solver numerical runtime | OpenBLAS notice present. Inspect `notices/casadi/inventory.json` for direct native imports and hashes. | Confirm GCC runtime, MinGW and pthread records and the scope of any relevant [runtime exception](https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html). |
+
+The local option currently accepts the Windows CasADi 3.8.2 wheel. It verifies selected files against that installation's RECORD and checks the dependency graph before copying them. The 12 native files include only the selected extension, plugin and runtime dependencies. The inventory excludes other solver plugins. RECORD is a local consistency check. It cannot authenticate an installation or grant redistribution rights. Do not publish the optional solver bundle, the base Windows preview or the game adapter until the outstanding reviews are complete.

@@ -1,16 +1,25 @@
 param(
     [Parameter(Mandatory)][string]$Python,
     [Parameter(Mandatory)][string]$Work,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [switch]$LocalSolver
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $revision = git -C $root rev-parse HEAD
-if ($LASTEXITCODE -ne 0 -or (git -C $root status --porcelain -- src tools/windows.py)) {
+if ($LASTEXITCODE -ne 0 -or (git -C $root status --porcelain -- src tools README.md docs LICENSE pyproject.toml)) {
     throw 'Build a clean source revision.'
 }
-if (Test-Path -LiteralPath (Join-Path $Output 'f1-ai')) { throw 'Choose a new output directory.' }
+if ((Test-Path -LiteralPath $Output) -and (Get-ChildItem -LiteralPath $Output -Force)) {
+    throw 'Choose a new output directory.'
+}
 New-Item -ItemType Directory -Force -Path $Work,$Output | Out-Null
+$Work = (Resolve-Path -LiteralPath $Work).Path
+$Output = (Resolve-Path -LiteralPath $Output).Path
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:TEMP = $env:TMP = $Work
+& $Python -B (Join-Path $root 'tools/build_wheel.py') $revision $Work $Output
+if ($LASTEXITCODE -ne 0) { throw 'Wheel verification failed.' }
 $env:PYINSTALLER_CONFIG_DIR = Join-Path $Work 'pyinstaller'
 $env:PYTHONPATH = (Join-Path $root 'src') + ';' + $env:PYTHONPATH
 & $Python -m PyInstaller --onedir --name f1-ai --noupx --log-level WARN --workpath $Work --specpath $Work --distpath $Output --paths (Join-Path $root 'src') --exclude-module casadi --exclude-module matplotlib --exclude-module PIL --exclude-module pytest --exclude-module IPython --exclude-module pandas --exclude-module torch --exclude-module warp (Join-Path $root 'tools/windows.py')
@@ -18,10 +27,23 @@ if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
 $bundle = Join-Path $Output 'f1-ai'
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE'),(Join-Path $root 'README.md') -Destination $bundle
 Set-Content -LiteralPath (Join-Path $bundle 'REVISION.txt') -Value $revision -Encoding ascii
-$env:PYTHONPATH = (Join-Path $root 'src') + ';' + $env:PYTHONPATH
+$docs = Join-Path $bundle 'docs'
+New-Item -ItemType Directory -Path $docs | Out-Null
+foreach ($doc in (git -C $root ls-files -- 'docs/*.md')) {
+    if ($doc -notmatch '^docs/[A-Za-z0-9_-]+\.md$') { throw "Review unexpected documentation path $doc" }
+    Copy-Item -LiteralPath (Join-Path $root $doc) -Destination $docs
+}
 & $Python (Join-Path $root 'tools/preview_notices.py') $bundle
 if ($LASTEXITCODE -ne 0) { throw 'Could not collect notices.' }
+if ($LocalSolver) {
+    & $Python -B (Join-Path $root 'tools/collect_solver.py') $bundle
+    if ($LASTEXITCODE -ne 0) { throw 'Solver collection failed.' }
+}
+$env:PYTHONPATH = $null
+& (Join-Path $bundle 'f1-ai.exe') --version
+if ($LASTEXITCODE -ne 0) { throw 'Windows preview did not start.' }
 Get-ChildItem -LiteralPath $bundle -File -Recurse | Sort-Object FullName | ForEach-Object {
     $relative = $_.FullName.Substring($bundle.Length + 1).Replace('\','/')
     (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $relative
 } | Set-Content -LiteralPath (Join-Path $Output 'SHA256SUMS.txt') -Encoding ascii
+& (Join-Path $root 'tools/verify-preview.ps1') -Output $Output
