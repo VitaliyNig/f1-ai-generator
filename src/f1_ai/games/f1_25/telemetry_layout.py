@@ -250,13 +250,26 @@ _LAYOUTS = {
 def dtype(year, name):
     """Use strides of the complete record, including omitted fields."""
     size, fields = _LAYOUTS[year][name]
-    types = []
-    offsets = []
-    for offset, tag, *count in fields.values():
+    # NumPy copies structured arrays field by field. Anonymous padding can
+    # disappear on copy, including the format, version and UID in a header.
+    # Preserve unselected regions as opaque bytes without interpreting them.
+    layout = []
+    cursor = 0
+    for key, (offset, tag, *count) in sorted(fields.items(), key=lambda item: item[1][0]):
+        if offset < cursor:
+            raise ValueError(f"Overlapping fields in {name}")
+        if offset > cursor:
+            layout.append((f"_opaque_{cursor}", f"V{offset - cursor}"))
         value = dtype(year, tag) if tag in _LAYOUTS[year] else np.dtype("<" + tag)
-        offsets.append(offset)
-        types.append((value, (count[0],)) if count else value)
-    return np.dtype(dict(names=list(fields), formats=types, offsets=offsets, itemsize=size))
+        if count:
+            value = np.dtype((value, (count[0],)))
+        layout.append((key, value))
+        cursor = offset + value.itemsize
+    if cursor > size:
+        raise ValueError(f"Unexpected size of {name}")
+    if cursor < size:
+        layout.append((f"_opaque_{cursor}", f"V{size - cursor}"))
+    return np.dtype(layout, align=False)
 
 
 def supported(year):

@@ -14,6 +14,8 @@ import tempfile
 import unittest
 import zipfile
 
+import numpy as np
+
 from f1_ai.cli import main
 from f1_ai.desktop import command
 from f1_ai.games.f1_25 import pace_evidence, telemetry_layout
@@ -230,6 +232,19 @@ def lap_packets(uid, duration, year, formula, problem=""):
 
 
 class Qualifying(Local):
+    def test_packed_records_survive_structured_copy_without_padding_loss(self):
+        random = np.random.default_rng(42)
+        for year in (2025, 2026):
+            for packet in telemetry_layout.PACKETS.values():
+                with self.subTest(year=year, packet=packet):
+                    layout = telemetry_layout.dtype(year, packet)
+                    raw = random.bytes(layout.itemsize * 2)
+                    copy = np.frombuffer(raw, dtype=layout).copy()
+                    self.assertEqual(copy.tobytes(), raw)
+                    # Changing a known field must leave every other byte intact.
+                    copy[0]["header"]["frameIdentifier"] = 1234567
+                    self.assertEqual(copy.tobytes(), raw[:19] + struct.pack("<I", 1234567) + raw[23:])
+
     def make(self, year=2026, category="f1_2026", formula=13, problem="", jsonl=False):
         rows = ((1, 8.0), (2, 7.6), (3, 8.1))
         packets = [
