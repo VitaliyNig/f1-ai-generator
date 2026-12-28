@@ -131,16 +131,23 @@ class Package:
                     resources=self.inventory, missing=missing, export_supported=False)
 
 
+def track_header(archive):
+    header = _json(archive, "swofty.json")
+    version = header.get("schema_version")
+    compat = header.get("compat")
+    if (type(version) is not int or version != 1 or header.get("category") != "tracks"
+            or not isinstance(compat, dict) or compat.get("game") != "f1_25"):
+        raise ValueError("Expected Swofty schema 1 track for f1_25")
+    return header
+
+
 def inspect(path, *, include=None, operations=False):
     with Path(path).open("rb") as stream:
         _check_archive(stream)
         with zipfile.ZipFile(stream) as z:
             _members(z)
-            s = _json(z, "swofty.json")
+            s = track_header(z)
             m = _json(z, "manifest.json")
-            if (s.get("schema_version") != 1 or s.get("category") != "tracks"
-                    or s.get("compat", {}).get("game") != "f1_25"):
-                raise ValueError("Expected Swofty schema 1 track for f1_25")
             if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", m.get("track_code", "")):
                 raise ValueError("Invalid track code")
             name = m.get("erp", "")

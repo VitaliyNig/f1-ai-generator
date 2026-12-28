@@ -10,7 +10,7 @@ import time
 import zipfile
 
 from .files import fresh_path, new_file as _new_output
-from .swofty import _check_archive, _members, _json, documents as _documents
+from .swofty import track_header, _check_archive, _members, _json, documents as _documents
 from .games.f1_25 import ers_plan, erp_writer, export_plan, fuel_merge, native
 
 
@@ -27,13 +27,8 @@ def _bytes(document):
 
 
 def _metadata(archive, manifest):
-    header = _json(archive, "swofty.json")
-    if (
-        header.get("schema_version") != 1
-        or header.get("category") != "tracks"
-        or header["compat"]["game"] != "f1_25"
-        or _json(archive, "manifest.json") != manifest
-    ):
+    header = track_header(archive)
+    if _json(archive, "manifest.json") != manifest:
         raise ValueError("Package identity changed")
     if not isinstance(header["kind"], list) or not {"database", "erp"} <= set(header["kind"]):
         raise ValueError("Export requires a track with database and ERP support")

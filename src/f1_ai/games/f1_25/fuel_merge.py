@@ -154,7 +154,8 @@ def merge(manifest, descriptor, documents, plan):
         desc["operations"].setdefault("database", []).append(DOCUMENT)
         changes["swofty.json"] = desc
     target = files[DOCUMENT]
-    if target.get("schema_version") != 1 or target.get("strict") is not True:
+    version = target.get("schema_version")
+    if type(version) is not int or version != 1 or target.get("strict") is not True:
         raise ValueError("Expected strict schema 1 fuel database operations")
     additions = replacements = 0
     for key, op in desired.items():

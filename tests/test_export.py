@@ -207,6 +207,9 @@ class Metadata(unittest.TestCase):
         garage = dict(op="set", select="garage", field="garage_order_reversed", value="True")
         calendar = dict(op, field="TrackGeneralData_0.weekend_year", value="2032", type=0)
         doc = dict(schema_version=1, strict=True, ops=[garage, calendar, dict(op, value="9.9")])
+        for version in (True, 1.0, "1"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "schema"):
+                fuel_merge.merge(m, desc, {name: dict(doc, schema_version=version)}, plan)
         original = copy.deepcopy(doc)
         result, _ = fuel_merge.merge(m, desc, {name: doc}, plan)
         self.assertEqual(doc, original)
@@ -268,6 +271,9 @@ class Boundaries(unittest.TestCase):
             add = dict(op="track.add", source=".")
             for field, value in [
                 ("swofty.json", dict(header, compat={"game": "unknown"})),
+                ("swofty.json", dict(header, compat=None)),
+                ("swofty.json", dict(header, schema_version=True)),
+                ("swofty.json", dict(header, schema_version=1.0)),
                 ("swofty.json", dict(header, operations=dict(assets=["add.json"], database=["add.json"]))),
                 ("swofty.json", dict(header, operations=dict(assets=["add.json"], database=["missing.json"]))),
                 ("swofty.json", dict(header, operations=dict(assets=["add.json", "add.json"]))),
