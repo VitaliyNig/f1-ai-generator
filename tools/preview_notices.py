@@ -35,7 +35,21 @@ def check_record(entry, path):
 def stage(source, bundle):
     # Installer logs and entry point tables describe the build environment.
     # Preserve the packaged metadata and all license files byte for byte.
+    runtime = source / "_internal"
+    duplicates = set()
+    # With wheels on a supplementary import path PyInstaller may also put
+    # copies at the root. Keep the verified version in its wheel location.
+    for package in ("numpy", "scipy"):
+        for library in (runtime / (package + ".libs")).glob("*.dll"):
+            other = runtime / library.name
+            if other.exists():
+                if other.read_bytes() != library.read_bytes():
+                    raise ValueError(f"Conflicting native modules {library.name}")
+                duplicates.add(library.name)
+
     def omit(directory, names):
+        if Path(directory) == runtime:
+            return duplicates
         if Path(directory).name.endswith(".dist-info"):
             return set(names) - {"METADATA", "WHEEL", "licenses", "LICENSE.txt"}
         return set()
