@@ -24,6 +24,10 @@ def revision():
     if not (root/".git").is_dir():
         return None
     try:
+        changes = subprocess.check_output(["git", "-C", str(root), "status", "--porcelain", "--", "src"],
+                                          stderr=subprocess.DEVNULL, timeout=3)
+        if changes:
+            return None
         return subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"],
                                        stderr=subprocess.DEVNULL, timeout=3, text=True).strip()
     except (OSError, subprocess.SubprocessError):
@@ -48,6 +52,11 @@ def execute(args):
     game = adapter("f1_25")
     if op == "games":
         return dict(games=[dict(game=game.game, adapter=game.version, status="experimental")])
+    if op == "generate":
+        from .games.f1_25.native import generate
+        return generate(args.package, args.game, classes=args.classes, team=args.team,
+                        pit_limit_mps=args.pit_limit_mps, wing=args.wing,
+                        pressure=args.pressure, output=args.directory)
     if op == "detect":
         return asdict(game.detect(args.game))
     from .swofty import inspect
@@ -109,6 +118,15 @@ def parser():
     cmd.add_argument("--grip", type=float, default=1.)
     cmd.add_argument("--pit", type=float, nargs=3, metavar=("CAP", "ENTRY", "EXIT"), help="Pit sensitivity in m/s")
     cmd.add_argument("--qualifying", action="store_true", help="Constrain ERS work on a flying lap")
+    gen = add("generate")
+    gen.add_argument("package", type=Path)
+    gen.add_argument("--game", type=Path, required=True)
+    gen.add_argument("--class", dest="classes", action="append")
+    gen.add_argument("--team")
+    gen.add_argument("--wing", default="medium")
+    gen.add_argument("--pressure", type=float, default=1.)
+    gen.add_argument("--pit-limit-mps", type=float, required=True)
+    gen.add_argument("--directory", type=Path, help="New folder for verified native fragments")
     compare = add("compare")
     compare.add_argument("before", type=Path)
     compare.add_argument("after", type=Path)
@@ -121,9 +139,11 @@ def parser():
 
 def summary(data):
     small = {k: v for k, v in data.items() if k not in
-             ("profiles", "points_m", "stations_m", "original_m", "candidate_m")}
+             ("vehicles", "profiles", "points_m", "stations_m", "original_m", "candidate_m")}
     if "profiles" in data:
         small["laps_s"] = {k: round(v["lap_s"], 4) for k, v in data["profiles"].items()}
+    if "vehicles" in data:
+        small["laps_s"] = {k: round(v["lap_s"], 4) for k, v in data["vehicles"].items()}
     if "candidate_m" in data:
         small["candidate_points"] = len(data["candidate_m"])
     return small
@@ -136,6 +156,9 @@ def diagnostic(path, data):
     if "profiles" in data:
         info.update(profile_count=len(data["profiles"]),
                     max_residual_mps=max(p["residual_mps"] for p in data["profiles"].values()),
+                    build=data["build"]["build"])
+    if "vehicles" in data:
+        info.update(vehicle_count=len(data["vehicles"]), mode=data["settings"]["mode"],
                     build=data["build"]["build"])
     with zipfile.ZipFile(path, "x", zipfile.ZIP_DEFLATED) as z:
         z.writestr("diagnostic.json", json.dumps(info, indent=2, allow_nan=False))

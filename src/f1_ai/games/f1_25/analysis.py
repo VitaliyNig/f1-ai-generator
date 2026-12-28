@@ -32,6 +32,9 @@ def route(root):
     n = np.asarray(normals)
     p = np.asarray(points)
     width = np.linalg.norm(n, axis=1)
+    if (not np.isfinite(p).all() or np.max(np.abs(p)) > 1e6
+            or not np.isfinite([left, right, lane]).all() or np.max(np.abs([left, right, lane])) > 1000):
+        raise ValueError("Invalid gate positions or waypoints")
     if not np.all(np.isfinite(width) & (width > .95) & (width < 1.05)):
         raise ValueError("Invalid gate normals")
     racing = p + n*np.asarray(lane)[:, None]

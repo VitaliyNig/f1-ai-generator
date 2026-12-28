@@ -16,7 +16,7 @@ def sha(path):
 
 class F125:
     game = "f1_25"
-    version = "0.1.0"
+    version = "0.2.0"
 
     def detect(self, directory):
         root = Path(directory)
@@ -28,7 +28,7 @@ class F125:
         classes = tuple(c for c in CLASSES if (assets / (c+"_vehicle_package") / "teams").is_dir())
         capabilities = ["inspect"]
         if known and classes:
-            capabilities.extend(("vtf", "profiles", "braking"))
+            capabilities.extend(("vtf", "profiles", "braking", "native_brakes", "native_vp"))
         return GameBuild(self.game, "1.27" if known else "unknown", digest, self.version,
                          tuple(capabilities), classes if known else (), "ERP3/BXML",
                          "vp-1.27.1" if known else "none", "qss3d-1", "season-pack-1")

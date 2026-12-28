@@ -12,6 +12,12 @@ A ZIP must contain root-level metadata files named swofty.json and manifest.json
 - `telemetry lap.csv lap.json --car f1_2026_vehicle_package/ferrari` expects distance_m,speed_mps, strictly increasing distances, one lap, SI and matching origin. MAE and RMSE are sample weighted. Align conditions separately. No live capture is started.
 - `benchmark --out baseline.json` and `compare baseline.json candidate.json` operate on synthetic reports. Use identical machines and versions.
 
+### Native brake settings and VP clocks
+
+`generate track.zip --game DIR --class f1_2026 --team ferrari --pit-limit-mps 20 --directory NEW` uses the existing lane and marker IDs. Omit the team and class filters for all three racing classes. The example uses a 20 m/s test limit. Supply the actual limit for the intended run. The geometry calculation defaults to medium wing and a pressure ratio of 1.0. No automatic track-specific tuning takes place. TRN, active aero and controller data are outside this calculation.
+
+Provide a native brake schema and both VP blocks per selected team. The generator preserves brake categories, wet and dry rows, the VP state roster and sample counts. The pit axis follows the open pit_1 polyline in 5 m steps. After serialization every interval touching the speed limiter is tested against its cap with a half-ULP allowance for each timestamp. Inspect `report.json`, the XML companion, binary brake settings, TSMD and binary VP files. Omitting `--directory` gives a report only. The command refuses existing output directories and creates no playable track.
+
 Commands emit JSON by default. Exit 0 means the requested calculation completed, 1 means a failed check, 2 means invalid input or another error. The GUI invokes the CLI in a child process. Cancel stops that process. Orange means decreasing speed. Logged braking intervals use the more restrictive acceleration threshold in the report.
 
 If the setup changes, repeat detect and re-run analysis. A diagnostic ZIP contains only version, operation, timing, error type, build and aggregate solver information. A full JSON report contains local geometry and performance data. Do not upload it without clearance.

@@ -1,6 +1,6 @@
 """Read local Swofty track ZIPs. No package member is ever extracted or executed."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 from pathlib import Path
@@ -80,6 +80,7 @@ class Package:
     roots: dict
     inventory: dict
     input_sha256: str
+    records: dict = field(default_factory=dict, repr=False)
 
     def summary(self):
         missing = [k for k in ("AISplineData", "TrackSpace", "TM", "TRN~") if not self.inventory.get(k)]
@@ -87,7 +88,7 @@ class Package:
                     resources=self.inventory, missing=missing, export_supported=False)
 
 
-def inspect(path):
+def inspect(path, *, include=None):
     with Path(path).open("rb") as stream:
         _check_archive(stream)
         with zipfile.ZipFile(stream) as z:
@@ -104,17 +105,19 @@ def inspect(path):
                 raise ValueError("Missing declared track ERP")
             inventory = Counter()
 
+            layout = ("AISplineData", "TrackSpace", "TM")
+
             def select(rid, kind):
                 if not re.fullmatch("[A-Za-z0-9_~+ -]{1,16}", kind):
                     raise ValueError("Invalid ERP type")
                 inventory[kind] += 1
-                return kind in ("AISplineData", "TrackSpace", "TM")
+                return kind in layout or (include is not None and include(rid, kind, m["track_code"]))
 
             with z.open(name) as member:
                 data = read_erp_selected(member, select)
             if any(inventory[k] > 1 for k in ("AISplineData", "TrackSpace", "TM")):
                 raise ValueError("Multiple layouts require an explicit route binding")
-            roots = {item["type"]: parse_bxml(item["data"][0]) for item in data.values()}
+            roots = {item["type"]: parse_bxml(item["data"][0]) for item in data.values() if item["type"] in layout}
         stream.seek(0)
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return Package(m, roots, dict(inventory), digest)
+    return Package(m, roots, dict(inventory), digest, data if include is not None else {})
