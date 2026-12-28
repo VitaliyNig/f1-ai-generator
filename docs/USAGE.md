@@ -18,6 +18,16 @@ A ZIP must contain root-level metadata files named swofty.json and manifest.json
 
 Provide a native brake schema and both VP blocks per selected team. The generator preserves brake categories, wet and dry rows, the VP state roster and sample counts. The pit axis follows the open pit_1 polyline in 5 m steps. After serialization every interval touching the speed limiter is tested against its cap with a half-ULP allowance for each timestamp. Inspect `report.json`, the XML companion, binary brake settings, TSMD and binary VP files. Omitting `--directory` gives a report only. The command refuses existing output directories and creates no playable track.
 
+### Measured surface mode
+
+Use `generate track.zip --game DIR --mode measured --directory NEW`. This calculation reads the package's TRN collision, TrackSpace knots, active zones, vehicle tables, local database, applicable activation rules and scoped operations. It needs one supported terrain archive with a classified surface at every main and pit station. An unsupported or unmeasured input fails the request. Use geometry mode as a separate limited experiment.
+
+The two 910 rows and the post-serialization VP check use the same per-category speed. A disagreement between applicable race and sprint settings aborts the calculation. Matching controller tables come from the package or a local same-team ERP for the configured wing. `conditions` records terrain coverage, settings provenance and the input database digest. Each vehicle has separate VTF and controller fingerprints. No native program or package operation is launched.
+
+Use `--complete-roster` to include additional F2 seasons, World and both brake-only safety cars when present. World retains the incoming 910 speed because the database mapping is unresolved. The safety cars use an explicitly approximate profile and the F1 2025 speed. Their runtime behavior remains unverified.
+
+`--wing auto` compares the five wing levels by predicted fleet race time. Manual `--pressure` and `--wing` are experimental overrides. A change to the requested setup does not alter the game's database or the package's controller resources. Treat an override that differs from the package setup as a sensitivity study.
+
 Commands emit JSON by default. Exit 0 means the requested calculation completed, 1 means a failed check, 2 means invalid input or another error. The GUI invokes the CLI in a child process. Cancel stops that process. Orange means decreasing speed. Logged braking intervals use the more restrictive acceleration threshold in the report.
 
 If the setup changes, repeat detect and re-run analysis. A diagnostic ZIP contains only version, operation, timing, error type, build and aggregate solver information. A full JSON report contains local geometry and performance data. Do not upload it without clearance.

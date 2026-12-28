@@ -1,5 +1,5 @@
 """F1 25 native brake and VP synthesis on a checked, existing package layout."""
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 import re
@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 
 from . import bxml, dynamics as vd, pit, synthesis as model, vp_times as vp
 from .analysis import route
+from . import AUXILIARY, CLASSES, pit_limits
+from .conditions import CONTROL, SC, prepare as prepare_conditions
 from .ers_binding import for_manifest
 from .formats import parse_bxml
 from ...api import adapter
@@ -29,8 +31,9 @@ def identity(rid, kind, track):
     if not rid.startswith(prefix):
         raise ValueError(f"{kind} belongs to another layout")
     parts = rid[len(prefix):].split("/")
+    suffix = SUFFIX[kind] if kind in SUFFIX else CONTROL[kind][0]
     if (len(parts) != 3 or not all(re.fullmatch(r"[a-z0-9_]{1,72}", p) for p in parts[:2])
-            or parts[2] != parts[1] + "." + SUFFIX[kind]):
+            or parts[2] != parts[1] + "." + suffix):
         raise ValueError(f"Unexpected {kind} vehicle identity")
     return "/".join(parts[:2])
 
@@ -145,82 +148,192 @@ def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=Non
                        change_count=sum(digest(v) != digest(inputs[kind]["data"][0])
                                         for kind, v in (("VPTimes", binary), ("AIBrakeSettings", fragments[0]))),
                        physics_states=report["unique_physical_states"], deploy=report["deploy_check"],
-                       loaded_turns=brakes["loaded_turn_rows"])
+                       loaded_turns=brakes["loaded_turn_rows"], contact_turns=report["contact_turns"],
+                       approach_stations=report["approach_stations"], vp_turns=report["loaded_turns"])
 
 
-def generate(path, game, *, classes=None, team=None, pit_limit_mps, wing="medium", pressure=1.,
-             output=None, progress=None):
-    """Calculate profiles with the fixed-geometry regression setup, without installing anything."""
+def safety_brakes(inputs, car, geometry, grids, *, cap, wing, pressure, options):
+    """Match the editor's approximate, brake-only safety-car contract explicitly."""
+    ais, lines, _, _ = geometry
+    template = inputs["AIBrakeSettings"]["data"]
+    schema = parse_bxml(template[0])
+    ids = {k for k, _ in lines}
+    check_brakes(schema, ids, safety_car=True)
+    root, _ = model.synthesize_brakelinesettings(
+        ais, lines, car, main_grid=grids[0], schema_root=schema, downforce_level=wing,
+        barometric_pressure=pressure, pit_speed_limit_mps=cap, **options)
+    check_brakes(root, ids, cap, safety_car=True)
+    blobs = bxml.checked_fragments(root, template)
+    files = {"brakelinesettings": blobs[0], "brakelinesettings.xml": ET.tostring(root)}
+    if len(blobs) == 2:
+        files["brakelinesettings.tsmd"] = blobs[1]
+    return files, dict(artifacts={k: digest(v) for k, v in files.items()},
+                       source={"AIBrakeSettings": [digest(x) for x in template]},
+                       brake_markers=len(ids), change_count=int(blobs[0] != template[0]),
+                       model="approximate safety car", wing=wing, pressure=pressure, pit_limit_mps=cap)
+
+
+@dataclass
+class Job:
+    package: object
+    build: object
+    inputs: dict
+    geometry: tuple
+    grids: tuple
+    cars: dict
+    sources: dict
+    settings: dict
+    conditions: object
+    report: dict
+
+    def solve(self, key):
+        data = self.inputs[key]
+        car = self.cars[key]
+        cap, controls, note = self.settings["pit_limit_mps"], {}, {}
+        if self.conditions is not None:
+            cap, controls, note = self.conditions.for_vehicle(data, car)
+        solver = safety_brakes if car.package == SC else synthesize
+        files, row = solver(data, car, self.geometry, self.grids, cap=cap,
+                            wing=self.settings["wing"], pressure=self.settings["pressure"],
+                            options=controls)
+        row.update(note, vtf_sha256=self.sources.get(key))
+        return files, row
+
+
+def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=None,
+            pressure=None, mode="geometry", complete_roster=False):
+    """Bind the complete calculation to one package, build and set of hardware inputs."""
     start = time.perf_counter()
-    if (not np.isfinite(pit_limit_mps) or not 0 < pit_limit_mps <= 100
-            or not .5 <= pressure <= 1.2 or wing not in vd.DOWNFORCE_LEVELS):
-        raise ValueError("Provide valid pressure, wing and positive pit limit in m/s")
+    if mode not in ("geometry", "measured"):
+        raise ValueError("Unknown synthesis mode")
+    measured = mode == "measured"
+    if not measured:
+        wing = "medium" if wing is None else wing
+        pressure = 1. if pressure is None else pressure
+        if (pit_limit_mps is None or not np.isfinite(pit_limit_mps) or not 0 < pit_limit_mps <= 100
+                or not .5 <= pressure <= 1.2 or wing not in vd.DOWNFORCE_LEVELS):
+            raise ValueError("Geometry mode needs a positive pit limit in m/s, valid pressure and wing")
+    elif pit_limit_mps is not None:
+        raise ValueError("Measured mode uses each category's database limit. Omit --pit-limit-mps.")
+    if complete_roster and (not measured or team or classes):
+        raise ValueError("Use the complete roster in measured mode without class or team filters")
     target = adapter("f1_25")
     build = target.detect(game)
     build.require("native_brakes")
     build.require("native_vp")
+    if measured:
+        build.require("measured")
     if team is not None and not re.fullmatch(r"[a-z0-9_]{1,72}", team):
         raise ValueError("Choose one native team ID")
     classes = tuple(classes or build.classes)
     if not classes or not set(classes) <= set(build.classes) or len(classes) != len(set(classes)):
         raise ValueError("Unavailable or repeated vehicle class")
     groups = {c+"_vehicle_package" for c in classes}
+    base_groups = set(groups)
+    if complete_roster:
+        groups.update(c+"_vehicle_package" for c in AUXILIARY)
+        groups.add(SC)
 
     def select(rid, kind, track):
-        if kind not in SUFFIX:
+        if measured and kind == "TRN~":
+            return True
+        if kind not in SUFFIX and not (measured and kind in CONTROL):
             return False
         group, car = identity(rid, kind, track).split("/")
-        return group in groups and (not team or car == team)
+        if complete_roster and group not in groups:
+            raise ValueError(f"Unknown vehicle class in complete roster: {group}")
+        return group in groups and (not team or car == team) and (group != SC or kind in SUFFIX)
 
-    package = inspect(path, include=select)
+    package = inspect(path, include=select, operations=measured)
     code = package.manifest["track_code"]
     inputs = {}
     for rid, record in package.records.items():
         kind = record["type"]
-        if kind in SUFFIX:
+        if kind in SUFFIX or kind in CONTROL:
             key = identity(rid, kind, code)
-            inputs.setdefault(key, {})[kind] = record
-    if not inputs or len(inputs) > 100 or any(set(row) != set(SUFFIX) for row in inputs.values()):
-        raise ValueError("Provide both VPTimes and AIBrakeSettings per selected native vehicle")
-    if (not team or len(classes) == 1) and {k.split("/")[0] for k in inputs} != groups:
+            row = inputs.setdefault(key, {})
+            if kind in row:
+                raise ValueError(f"Ambiguous {kind} for {key}")
+            row[kind] = record
+    if not inputs or len(inputs) > 100:
+        raise ValueError("No matching vehicles or oversized vehicle inventory")
+    for key, row in inputs.items():
+        group, name = key.split("/")
+        if group == SC:
+            if name not in ("safety_car", "safety_car_2") or set(row) != {"AIBrakeSettings"}:
+                raise ValueError("Unknown safety car resource family")
+        elif not SUFFIX.keys() <= row.keys():
+            raise ValueError(f"Provide both VPTimes and AIBrakeSettings for {key}")
+    used = {k.split("/")[0] for k in inputs}
+    if (not team or len(classes) == 1) and not base_groups <= used:
         raise ValueError("Missing selected class in package")
     geometry = layout(package)
-    grids = model.vp_route_grids(geometry[0], geometry[2])
     parsed = time.perf_counter()
-    fleet = target.fleet(game, classes)
+    requested = set(used)
+    if wing == "auto":
+        requested.update(c+"_vehicle_package" for c in CLASSES)
+    selected = [c for c in (*CLASSES, *AUXILIARY) if c+"_vehicle_package" in requested]
+    fleet = target.fleet(game, selected)
     bound = vd.peloton_for_track(fleet, code, for_manifest(package.manifest))
     cars = {group+"/"+car.car: car for group, group_cars in bound.items() for car in group_cars}
     sources = {group+"/"+car.car: car.vtf_binary_sha256 for group, rows in fleet.items() for car in rows}
+    for key in inputs:
+        if key.startswith(SC+"/"):
+            cars[key] = model._synthetic_vtf_profile(*key.split("/"))
     if not inputs.keys() <= cars.keys():
-        raise ValueError("No matching VTF for one or more requested teams")
-    ready = time.perf_counter()
-    settings = dict(mode="geometry", wing=wing, pressure=pressure, pit_limit_mps=pit_limit_mps)
+        raise ValueError("No matching VTF for "+", ".join(sorted(inputs.keys()-cars.keys())))
+    warnings = ["Separate native fragments only. No package installation or race certification."]
+    conditions = None
+    if measured:
+        conditions = prepare_conditions(package, game, geometry, used, bound, wing=wing, pressure=pressure)
+        grids, wing, pressure = conditions.grids, conditions.wing, conditions.pressure
+        if (wing != conditions.report["configured_wing"] or pressure != conditions.report["configured_pressure"]):
+            warnings.append("Analysis differs from the package's configured wing or pressure.")
+        if SC in used:
+            warnings.append("Safety-car brake estimates use approximate profiles and the F1 2025 pit limit.")
+        if any(pit_limits.uses_incoming_limit(group) for group in used):
+            warnings.append("Unmapped World or Story classes retain the source brake 910 limit.")
+    else:
+        grids = model.vp_route_grids(geometry[0], geometry[2])
+        warnings.append("Fixed lane and supplied pit limit. TRN, COPD, AIAC and active aero zones excluded.")
+    settings = dict(mode=mode, wing=wing, pressure=pressure, pit_limit_mps=pit_limit_mps)
     report = dict(package.summary(), build=asdict(build), settings=settings, vehicles={},
-                  status="Passed", warnings=[
-                      "Fixed lane and supplied pit limit. TRN, COPD, AIAC and active aero zones excluded.",
-                      "Separate native fragments only. No package installation or race certification."])
+                  status="Passed", warnings=warnings,
+                  timing_s=dict(inputs=parsed-start, fleet_and_grids=time.perf_counter()-parsed))
+    if conditions:
+        report["conditions"] = conditions.report
+    return Job(package, build, inputs, geometry, grids, cars, sources, settings, conditions, report)
+
+
+def generate(path, game, *, output=None, progress=None, **options):
+    job = prepare(path, game, **options)
+    ready = time.perf_counter()
+    report = job.report
     with output_tree(output) as directory:
-        for i, key in enumerate(sorted(inputs)):
-            car = cars[key]
+        for i, key in enumerate(sorted(job.inputs)):
             if progress:
-                progress(i, len(inputs), key)
+                progress(i, len(job.inputs), key)
             then = time.perf_counter()
-            artifacts, row = synthesize(inputs[key], car, geometry, grids, cap=pit_limit_mps,
-                                        wing=wing, pressure=pressure)
-            row.update(vtf_sha256=sources[key], seconds=time.perf_counter()-then)
+            artifacts, row = job.solve(key)
+            row.update(seconds=time.perf_counter()-then)
             report["vehicles"][key] = row
             if directory is not None:
                 folder = directory / key
                 folder.mkdir(parents=True)
                 for suffix, data in artifacts.items():
-                    dest = folder / (car.car+"."+suffix)
+                    dest = folder / (job.cars[key].car+"."+suffix)
                     with dest.open("xb") as file:
                         file.write(data)
                     if digest(dest.read_bytes()) != row["artifacts"][suffix]:
                         raise ValueError("Native artifact readback failed")
-        report["timing_s"] = dict(inputs=parsed-start, fleet=ready-parsed, solve=time.perf_counter()-ready)
-        report["cache_key"] = build.cache_key({"package": package.input_sha256,
-                                                **{k: sources[k] for k in inputs}}, settings)
+        report["timing_s"]["solve"] = time.perf_counter()-ready
+        keys = {"package": job.package.input_sha256, **job.sources}
+        if job.conditions:
+            keys["database"] = job.conditions.report["database_sha256"]
+            keys.update(job.conditions.report["tyre_inputs"])
+            for name, row in report["vehicles"].items():
+                keys.update({name+"/"+k: v["sha256"] for k, v in row.get("controllers", {}).items()})
+        report["cache_key"] = job.build.cache_key(keys, {**job.settings, "vehicles": sorted(job.inputs)})
         if directory is not None:
             (directory/"report.json").write_text(json.dumps(report, allow_nan=False, indent=2), encoding="utf-8")
     return report

@@ -7,6 +7,7 @@ from ...api import GameBuild
 
 STEAM_127 = "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389"
 CLASSES = ("f1_2025", "f1_2026", "f2_2025")
+AUXILIARY = ("f1_2025_world", "f2_2024", "f2_2026")
 
 
 def sha(path):
@@ -16,7 +17,7 @@ def sha(path):
 
 class F125:
     game = "f1_25"
-    version = "0.2.0"
+    version = "0.3.0"
 
     def detect(self, directory):
         root = Path(directory)
@@ -29,6 +30,8 @@ class F125:
         capabilities = ["inspect"]
         if known and classes:
             capabilities.extend(("vtf", "profiles", "braking", "native_brakes", "native_vp"))
+            if (root/"game_package/gamedatabases/gamedatabases.2025.bin").is_file():
+                capabilities.extend(("measured", "trn", "native_pit_limits"))
         return GameBuild(self.game, "1.27" if known else "unknown", digest, self.version,
                          tuple(capabilities), classes if known else (), "ERP3/BXML",
                          "vp-1.27.1" if known else "none", "qss3d-1", "season-pack-1")
@@ -38,7 +41,7 @@ class F125:
         from .formats import parse_bxml, read_erp_selected
         build = self.detect(directory)
         build.require("vtf")
-        if not classes or not set(classes) <= set(build.classes):
+        if not classes or not set(classes) <= set(build.classes).union(AUXILIARY):
             raise ValueError("Unavailable vehicle configuration")
         root = vd.game_asset_root(directory)
         result = {}
@@ -50,7 +53,7 @@ class F125:
                 records = read_erp_selected(erp, lambda rid, kind: kind == "VTF" and rid.startswith(prefix))
                 for rid, record in records.items():
                     team = rid[len(prefix):].split("/")[0]
-                    if team in cars:
+                    if rid != prefix + team + "/handling/" + team + ".vtf" or team in cars:
                         continue
                     raw = record["data"][0]
                     xml = ET.tostring(parse_bxml(raw), encoding="unicode")

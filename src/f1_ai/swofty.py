@@ -82,13 +82,15 @@ class Package:
     input_sha256: str
     records: dict = field(default_factory=dict, repr=False)
 
+    operations: tuple = field(default_factory=tuple, repr=False)
+
     def summary(self):
         missing = [k for k in ("AISplineData", "TrackSpace", "TM", "TRN~") if not self.inventory.get(k)]
         return dict(track=self.manifest["track_code"], game="f1_25", package_sha256=self.input_sha256,
                     resources=self.inventory, missing=missing, export_supported=False)
 
 
-def inspect(path, *, include=None):
+def inspect(path, *, include=None, operations=False):
     with Path(path).open("rb") as stream:
         _check_archive(stream)
         with zipfile.ZipFile(stream) as z:
@@ -104,6 +106,20 @@ def inspect(path, *, include=None):
             if not name.lower().endswith(".erp") or name not in z.namelist():
                 raise ValueError("Missing declared track ERP")
             inventory = Counter()
+            edits = []
+            if operations:
+                names = s.get("operations", {}).get("database", [])
+                if not isinstance(names, list) or len(names) > 64 or len(set(names)) != len(names):
+                    raise ValueError("Invalid database operation inventory")
+                for document in names:
+                    if not isinstance(document, str) or not document.endswith(".json") or document not in z.namelist():
+                        raise ValueError("Missing or unsupported database operation document")
+                    rows = _json(z, document).get("ops")
+                    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                        raise ValueError("Invalid database operations")
+                    edits.extend(rows)
+                    if len(edits) > 100_000:
+                        raise ValueError("Database operation limit exceeded")
 
             layout = ("AISplineData", "TrackSpace", "TM")
 
@@ -120,4 +136,4 @@ def inspect(path, *, include=None):
             roots = {item["type"]: parse_bxml(item["data"][0]) for item in data.values() if item["type"] in layout}
         stream.seek(0)
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return Package(m, roots, dict(inventory), digest, data if include is not None else {})
+    return Package(m, roots, dict(inventory), digest, data if include is not None else {}, tuple(edits))

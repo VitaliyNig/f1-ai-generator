@@ -27,14 +27,14 @@ $track = ".\track.zip"
 & $python -m f1_ai validate $track --human
 & $python -m f1_ai profiles $track --game $game --class f1_2026 --qualifying --fuel 5 --human --out lap.json
 & $python -m f1_ai optimize $track --out candidate.json --human
-& $python -m f1_ai generate $track --game $game --class f1_2026 --pit-limit-mps 20 --directory .\results --human
+& $python -m f1_ai generate $track --game $game --mode measured --directory .\results --human
 ```
 
 Use new output filenames. Keep full reports local. For a support request use `--diagnostics check.zip` and inspect the contents before sharing. Nothing is sent automatically.
 
 | Target | Status |
 | --- | --- |
-| F1 25 Steam 1.27, executable SHA-256 `46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389` | ERP v3, BXML and VP input, F1 2025, F1 2026 and F2 2025 handling, QSS, pit and qualifying ERS analysis, native fragment generation |
+| F1 25 Steam 1.27, executable SHA-256 `46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389` | ERP v3, BXML and VP input, F1 2025, F1 2026 and F2 2025 handling, QSS, pit and qualifying ERS analysis, native fragment generation with optional TRN measurement |
 | Other executable or missing handling assets | Package inspection only. Vehicle analysis fails closed |
 | Packaged export, TRN certification, complete race strategy, future games | Unavailable |
 

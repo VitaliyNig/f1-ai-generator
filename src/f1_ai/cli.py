@@ -56,7 +56,8 @@ def execute(args):
         from .games.f1_25.native import generate
         return generate(args.package, args.game, classes=args.classes, team=args.team,
                         pit_limit_mps=args.pit_limit_mps, wing=args.wing,
-                        pressure=args.pressure, output=args.directory)
+                        pressure=args.pressure, output=args.directory, mode=args.mode,
+                        complete_roster=args.complete_roster)
     if op == "detect":
         return asdict(game.detect(args.game))
     from .swofty import inspect
@@ -123,9 +124,11 @@ def parser():
     gen.add_argument("--game", type=Path, required=True)
     gen.add_argument("--class", dest="classes", action="append")
     gen.add_argument("--team")
-    gen.add_argument("--wing", default="medium")
-    gen.add_argument("--pressure", type=float, default=1.)
-    gen.add_argument("--pit-limit-mps", type=float, required=True)
+    gen.add_argument("--mode", choices=["geometry", "measured"], default="geometry")
+    gen.add_argument("--complete-roster", action="store_true", help="Include auxiliary classes and safety cars")
+    gen.add_argument("--wing", help="Wing level or auto for the measured fleet optimum")
+    gen.add_argument("--pressure", type=float)
+    gen.add_argument("--pit-limit-mps", type=float, help="Required for geometry mode only")
     gen.add_argument("--directory", type=Path, help="New folder for verified native fragments")
     compare = add("compare")
     compare.add_argument("before", type=Path)
@@ -143,7 +146,7 @@ def summary(data):
     if "profiles" in data:
         small["laps_s"] = {k: round(v["lap_s"], 4) for k, v in data["profiles"].items()}
     if "vehicles" in data:
-        small["laps_s"] = {k: round(v["lap_s"], 4) for k, v in data["vehicles"].items()}
+        small["laps_s"] = {k: round(v["lap_s"], 4) for k, v in data["vehicles"].items() if "lap_s" in v}
     if "candidate_m" in data:
         small["candidate_points"] = len(data["candidate_m"])
     return small
