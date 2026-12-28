@@ -9,3 +9,7 @@ C requires reviewed code and local full-track data per game, build, track, class
 Keep independent baseline, native, telemetry and analytical references. Separate fitting, development and holdout sets. Rotate omitted tracks and vary class, grip and mass. Include urban, high-elevation, kerb, wet and nonstandard layouts in private verification. Pre-register realistic tolerances using independent noise estimates before claims. Never average away a critical failure.
 
 Record both commit SHAs, model versions, commands, seed when relevant, input hashes, OS, CPU, dependencies, initial state and timings. Keep raw resources local. Benchmark and threshold changes need independent approval.
+
+## Hosted runs
+
+A candidate job runs both test suites against the candidate and passes only the base64-encoded numerical report to a new hosted runner. The second job checks the candidate revision and size, recreates the reference results and uses the reference comparator. The numerical-evidence artifact contains before.json, after.json and comparison.json. PRs use the base SHA. Only the initial charter commit lacks executable code, so that comparison is marked Not Tested and uses the first tested preview (b17e608) as a separate reference. Push runs use that same fixed preview. A synthetic pass alone never authorizes promotion.

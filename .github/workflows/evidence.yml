@@ -5,47 +5,93 @@ on:
     branches: [main, migration/standalone]
 permissions:
   contents: read
+
+# The initial main revision only contains the charter. It has no runnable baseline.
+# Compare the bootstrap and staging pushes to the first tested Windows preview.
+env:
+  REFERENCE: ${{ github.event.pull_request.base.sha && github.event.pull_request.base.sha != '76aee42dbc392f71cd9dd82b051e47230ecbcbf4' && github.event.pull_request.base.sha || 'b17e608de3e1acfaa97c37da35c46b4d466358fc' }}
+
 jobs:
-  evidence:
+  candidate:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    outputs:
+      report: ${{ steps.measure.outputs.report }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
           path: candidate
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        if: github.event_name == 'pull_request'
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: baseline
+          ref: ${{ env.REFERENCE }}
+          path: reference
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.14'
       - name: Install checked Linux wheels
         run: |
-          set -eu
-          source_dir=baseline
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then source_dir=candidate; fi
-          python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r "$source_dir/.github/ci.lock"
+          python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r reference/.github/ci.lock
           python -m pip check
-      - name: Run trusted comparison first
-        if: github.event_name == 'pull_request'
-        run: |
-          git -C baseline rev-parse HEAD
-          PYTHONPATH=baseline/src python -m f1_ai benchmark --out before.json > /dev/null
       - name: Static and contract checks
         run: |
           ruff check candidate/src candidate/tests --select F821,F822,F823,E9,F63
           export PYTHONPATH="$PWD/candidate/src"
-          if [ -d baseline ]; then python -m unittest discover -s baseline/tests; fi
+          python -m unittest discover -s reference/tests
           python -m unittest discover -s candidate/tests
       - name: Run numerical scenarios
-        run: PYTHONPATH=candidate/src python -m f1_ai benchmark --out after.json
-      - name: Compare with base SHA
-        if: github.event_name == 'pull_request'
-        run: PYTHONPATH=baseline/src python -m f1_ai compare before.json after.json --out comparison.json
+        id: measure
+        run: |
+          PYTHONPATH=candidate/src python -m f1_ai benchmark --out after.json
+          test "$(stat -c %s after.json)" -le 16384
+          printf 'report=%s\n' "$(base64 -w0 after.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: untrusted-candidate
+          path: after.json
+          retention-days: 14
+          if-no-files-found: warn
+
+  evidence:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ env.REFERENCE }}
+          path: reference
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14'
+      - name: Recompute baseline on a fresh runner
+        run: |
+          test "$(git -C reference rev-parse HEAD)" = "$REFERENCE"
+          python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r reference/.github/ci.lock
+          PYTHONPATH=reference/src python -m f1_ai benchmark --out before.json
+      - name: Check report scope and compare with reference code only
+        env:
+          CANDIDATE_DATA: ${{ needs.candidate.outputs.report }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python -I - <<'PY'
+          import base64, json, os, pathlib
+          raw = base64.b64decode(os.environ["CANDIDATE_DATA"], validate=True)
+          if not 0 < len(raw) <= 16384:
+              raise ValueError("Unexpected report size")
+          data = json.loads(raw)
+          if data["revision"] != os.environ["GITHUB_SHA"] or data["status"] != "Passed":
+              raise ValueError("Unexpected candidate SHA or status")
+          pathlib.Path("after.json").write_bytes(raw)
+          PY
+          if [ -n "$PR_BASE" ] && [ "$PR_BASE" != "$REFERENCE" ]; then
+            echo 'Comparison against the charter commit is Not Tested. Using the first tested preview.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Reference $REFERENCE and candidate $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          PYTHONPATH=reference/src python -m f1_ai compare before.json after.json --out comparison.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
