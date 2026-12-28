@@ -1,0 +1,65 @@
+"""F1 25 installation, build identity and original handling resources."""
+import hashlib
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+from ...api import GameBuild
+
+STEAM_127 = "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389"
+CLASSES = ("f1_2025", "f1_2026", "f2_2025")
+
+
+def sha(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+class F125:
+    game = "f1_25"
+    version = "0.1.0"
+
+    def detect(self, directory):
+        root = Path(directory)
+        if root.name.casefold() == "2025_asset_groups":
+            root = root.parent
+        digest = sha(root / "F1_25.exe")
+        known = digest == STEAM_127
+        assets = root / "2025_asset_groups"
+        classes = tuple(c for c in CLASSES if (assets / (c+"_vehicle_package") / "teams").is_dir())
+        capabilities = ["inspect"]
+        if known and classes:
+            capabilities.extend(("vtf", "profiles", "braking"))
+        return GameBuild(self.game, "1.27" if known else "unknown", digest, self.version,
+                         tuple(capabilities), classes if known else (), "ERP3/BXML",
+                         "vp-1.27.1" if known else "none", "qss3d-1", "season-pack-1")
+
+    def fleet(self, directory, classes):
+        from . import dynamics as vd
+        from .formats import parse_bxml, read_erp_selected
+        build = self.detect(directory)
+        build.require("vtf")
+        if not classes or not set(classes) <= set(build.classes):
+            raise ValueError("Unavailable vehicle configuration")
+        root = vd.game_asset_root(directory)
+        result = {}
+        for group in classes:
+            package = group + "_vehicle_package"
+            prefix = f"eaid://{package}/teams/"
+            cars = {}
+            for erp in vd.team_vtf_erps(root, package):
+                records = read_erp_selected(erp, lambda rid, kind: kind == "VTF" and rid.startswith(prefix))
+                for rid, record in records.items():
+                    team = rid[len(prefix):].split("/")[0]
+                    if team in cars:
+                        continue
+                    raw = record["data"][0]
+                    xml = ET.tostring(parse_bxml(raw), encoding="unicode")
+                    car = vd.CarAeroChassisProfile.from_vtf_xml(xml, package=package, car=team)
+                    car.vtf_source = rid
+                    car.asset_root = root.resolve()
+                    car.vtf_binary_sha256 = hashlib.sha256(raw).hexdigest()
+                    cars[team] = car
+            if not cars:
+                raise ValueError(f"No native handling resources found for {group}")
+            result[package] = [cars[k] for k in sorted(cars)]
+        return result
