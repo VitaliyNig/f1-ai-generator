@@ -12,7 +12,7 @@ Install the wheel in a clean Python 3.14 environment on Windows. Verify its SHA-
 
 ## Windows preview
 
-The Windows folder is a local, unsigned PyInstaller build. It works offline with its packaged Python 3.14 runtime, Tcl/Tk, NumPy and SciPy. It never contains an editor, game files, telemetry or example track archives. It requires a 64-bit Windows installation. For measured calculations use a local supported installation and a compatible Swofty ZIP. Keep the whole directory together. Opening `f1-ai.exe` starts the interface. Use the same executable from a terminal for all CLI commands.
+The Windows folder is a local, unsigned PyInstaller build. It works offline with its packaged Python 3.14 runtime, Tcl/Tk, NumPy and SciPy. It never contains an editor, game files, telemetry or example track archives. It targets Windows 10 and later on x64. For measured calculations use a local supported installation and a compatible Swofty ZIP. Keep the whole directory together. Opening `f1-ai.exe` starts the interface. Use the same executable from a terminal for all CLI commands.
 
 ```powershell
 .\f1-ai\f1-ai.exe --version
@@ -38,6 +38,12 @@ From a clean source revision use a Windows x64 Python 3.14 environment with the 
 ```
 
 `WHEEL-SHA256.txt` covers the wheel. `SHA256SUMS.txt` covers every file under `f1-ai` using names relative to that folder. The verifier checks the file inventory in both directions. The checksums can reveal damage or an unintended change. They cannot establish who published the build. Do not equate reproducible wheel output with a reproducible Windows binary.
+
+### Runtime provenance
+
+The preview targets x64 Windows 10 and later with the [system Universal CRT](https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment?view=msvc-170). The builder limits the freezer's executable search path to Windows directories. It rejects native files from unreviewed sources and checks Windows x64 imports including delay imports. Review the [Microsoft runtime redistribution requirements](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170) separately.
+
+Use a clean Python installation with consistent module versions and package metadata. The builder checks native modules and notices from the scientific wheels against their installed SHA-256 and size records, and matches Python runtime libraries to that interpreter. Installer logs and entry point tables are excluded from the copied package metadata. The optional solver has its own file inventory. `notices/runtime.json` lists the versions, native file digests, bootloader digest, imports, system dependencies and hashes of the packaged metadata. Dynamic plugin loading still needs a runtime test. These checks cover local consistency. They do not authenticate the upstream wheels or replace a license review.
 
 ## Portable folder
 

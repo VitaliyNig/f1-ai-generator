@@ -23,25 +23,38 @@ $env:TEMP = $env:TMP = $Work
 & $Python -B (Join-Path $root 'tools/build_wheel.py') $revision $Work $Output
 if ($LASTEXITCODE -ne 0) { throw 'Wheel verification failed.' }
 $env:PYINSTALLER_CONFIG_DIR = Join-Path $Work 'pyinstaller'
-$env:PYTHONPATH = (Join-Path $root 'src') + ';' + $env:PYTHONPATH
-& $Python -m PyInstaller --onedir --name f1-ai --noupx --log-level WARN --workpath $Work --specpath $Work --distpath $Output --paths (Join-Path $root 'src') --exclude-module casadi --exclude-module matplotlib --exclude-module PIL --exclude-module pytest --exclude-module IPython --exclude-module pandas --exclude-module torch --exclude-module warp (Join-Path $root 'tools/windows.py')
-if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
+$Python = (Get-Command $Python -CommandType Application -ErrorAction Stop).Source
+$frozen = Join-Path $Work 'frozen'
+if (Test-Path -LiteralPath $frozen) { throw 'Choose a new build directory.' }
+$oldPath = $env:PATH
+$oldPythonPath = $env:PYTHONPATH
+try {
+    $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+    $env:PYTHONPATH = (Join-Path $root 'src') + ';' + $oldPythonPath
+    & $Python -m PyInstaller --onedir --name f1-ai --noupx --log-level WARN --workpath $Work --specpath $Work --distpath $frozen --paths (Join-Path $root 'src') --exclude-module casadi --exclude-module matplotlib --exclude-module PIL --exclude-module pytest --exclude-module IPython --exclude-module pandas --exclude-module torch --exclude-module warp (Join-Path $root 'tools/windows.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
+} finally {
+    $env:PATH = $oldPath
+    $env:PYTHONPATH = $oldPythonPath
+}
 $bundle = Join-Path $Output 'f1-ai'
+& $Python -B (Join-Path $root 'tools/preview_notices.py') $bundle --stage (Join-Path $frozen 'f1-ai')
+if ($LASTEXITCODE -ne 0) { throw 'Could not stage Windows files.' }
 Set-Content -LiteralPath (Join-Path $bundle 'REVISION.txt') -Value $revision -Encoding ascii
 & $Python -B (Join-Path $root 'tools/collect_guides.py') $bundle
 if ($LASTEXITCODE -ne 0) { throw 'Offline guide verification failed.' }
 Copy-Item -LiteralPath (Join-Path $root 'tools/verify-preview.ps1') -Destination (Join-Path $bundle 'VERIFY.ps1')
-& $Python (Join-Path $root 'tools/preview_notices.py') $bundle
-if ($LASTEXITCODE -ne 0) { throw 'Could not collect notices.' }
 if ($LocalSolver) {
     & $Python -B (Join-Path $root 'tools/collect_solver.py') $bundle
     if ($LASTEXITCODE -ne 0) { throw 'Solver collection failed.' }
 }
-$env:PYTHONPATH = $null
+& $Python -B (Join-Path $root 'tools/preview_notices.py') $bundle
+if ($LASTEXITCODE -ne 0) { throw 'Runtime inventory or notice check failed.' }
 & (Join-Path $bundle 'f1-ai.exe') --version
 if ($LASTEXITCODE -ne 0) { throw 'Windows preview did not start.' }
 $oldPath = $env:PATH
 try {
+    $env:PYTHONPATH = $null
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
     & (Join-Path $bundle 'f1-ai.exe') --check-gui
     if ($LASTEXITCODE -ne 0) { throw 'Desktop or child process failed in the isolated Windows preview.' }
@@ -49,7 +62,10 @@ try {
         & (Join-Path $bundle 'f1-ai.exe') --check-solver
         if ($LASTEXITCODE -ne 0) { throw 'IPOPT failed in the isolated Windows preview.' }
     }
-} finally { $env:PATH = $oldPath }
+} finally {
+    $env:PATH = $oldPath
+    $env:PYTHONPATH = $oldPythonPath
+}
 $inventory = Get-ChildItem -LiteralPath $bundle -File -Recurse -Force | Sort-Object FullName | ForEach-Object {
     if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected file link.' }
     $relative = $_.FullName.Substring($bundle.Length + 1).Replace('\','/')
