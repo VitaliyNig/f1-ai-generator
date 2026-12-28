@@ -78,13 +78,14 @@ def lateral_table(compound):
     return table
 
 
-def load_compounds(game_dir, package, *, include_lateral=False):
+def load_compounds(game_dir, package, *, include_lateral=False, reader=None):
     """Load one package once per strategy job, keyed by VCMPD compound and axle, e.g. MEDF."""
     path = compound_path(game_dir,package)
     if path is None or not path.is_file():
         return None
-    from . import formats as audit
-    records = audit.read_erp_selected(path, lambda name,kind: name.endswith('.vcmpd'))
+    if reader is None:
+        from .formats import read_erp_selected as reader
+    records = reader(path, lambda name,kind: name.endswith('.vcmpd'))
     if not records:
         return None
     record, = records.values()
