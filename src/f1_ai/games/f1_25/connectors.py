@@ -124,7 +124,7 @@ def _braking_margin_before_limiter(
         return None
     from . import layout_guards as PG
 
-    lim_el = PG._find_limiter_element(tm_root)
+    lim_el = PG.connector_limiter(tm_root)
     if lim_el is None:
         return None
     P_ts = PG.spline(ts_root, lim_el.get('SplineName') or 'pit_1')

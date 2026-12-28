@@ -19,6 +19,8 @@ Choose new names in existing folders. Read the report before using the package. 
 
 The current adapter accepts Swofty schema 1 with one declared ERP, one root track addition, optional localized names and ordered database documents. It needs one active main route and an open pit route, TrackSpace and markup, supported TRN collision, an unambiguous length, an accessible track database and matching handling assets. Five native controllers are checked per car. All racing classes require complete dry and wet brakes and both VP blocks. The source supplies each native row roster, geometry and template metadata. Incomplete racing rosters, unsupported roles, ambiguous settings, unknown builds and missing physical data fail the full operation. For partial work, use `inspect`, `profiles` or the individual team commands in [Usage](USAGE.md).
 
+A connector probe can measure an older layout that identifies the limiter by name alone. Speed calculations require one `pit_limiter_on` on `pit_1`. If a typed marker is present it must identify that same interval. Export also requires exactly one explicit `pit_lim_on` attribute. Missing or contradictory limiter data cannot be repaired with `--repair-pit`.
+
 The solver uses the package wing and pressure. The `--wing auto` research mode is available in measured analysis. It does not silently change a published setup. The pit clock follows `pit_1` at 5 m spacing. Speed caps apply to all serialized intervals touching the limiter. Special classes without a proven database mapping keep their incoming cap. Safety cars receive approximate brake tables and no VP or race strategy.
 
 ### Physical review

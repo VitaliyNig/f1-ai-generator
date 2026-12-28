@@ -14,6 +14,7 @@ from . import AUXILIARY, CLASSES, pit_limits
 from .conditions import CONTROL, SC, prepare as prepare_conditions
 from .ers_binding import for_manifest
 from .formats import parse_bxml
+from .layout_guards import profile_limiter
 from ...api import adapter
 from ...files import fresh_path, output_tree
 from ...swofty import inspect
@@ -53,8 +54,7 @@ def layout(package):
             any(gate not in gates for _, gate in lines)):
         raise ValueError("Invalid or incomplete native brake markers")
     points, _, _ = pit.route(package)
-    marker, = [m for m in package.roots["TM"].iter("MarkupElement")
-               if m.get("Name") == "pit_limiter_on" and m.get("SplineName") == "pit_1"]
+    marker = profile_limiter(package.roots["TM"])
     limiter = tuple(vp.knot_to_arc_frac(points, float(marker.get(k))) for k in ("Start", "End"))
     return ais, lines, points, limiter
 

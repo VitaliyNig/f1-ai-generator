@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.17 · Pit limiter compatibility
+
+- Restore connector calculations for older layouts with only a named pit limiter. If the marker is missing the braking margin stays unknown.
+- Reject conflicting named and typed intervals before speed calculations. Export still requires the explicit native type, even with repairs enabled. The F1 25 adapter is 0.10.1.
+
 ## 0.1.0-alpha.16 · Pit clearance
 
 - Measure static physical and volume constraints from a local Swofty track, native collision data and all handling profiles named by the pit clocks.

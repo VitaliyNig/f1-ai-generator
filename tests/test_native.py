@@ -80,6 +80,61 @@ def compute(*, short_pit=False, installed=False, short_main=False, extra_brake=F
 
 
 class NativeTests(unittest.TestCase):
+    def test_connector_keeps_named_limiter_and_reports_unknown_when_absent(self):
+        from f1_ai.games.f1_25 import connectors, layout_guards
+
+        pkg = ellipse()
+        tm = pkg.roots["TM"]
+        ts = pkg.roots["TrackSpace"]
+        fork = np.array([-110., 2., 52.])
+        first = np.array([[-103., 2., 52.]])
+        before = ET.tostring(tm)
+        # 7 m chord plus 0.9 of the first 13 m knot interval. Low approach
+        # speed avoids subtracting a braking distance from this control.
+        margin = connectors._braking_margin_before_limiter(fork, first, ts, tm, 10.)
+        self.assertAlmostEqual(margin, 18.7)
+        pkg.manifest.update(activation={}, track_code="synthetic")
+        native.layout(pkg)
+        for repair in (False, True):
+            with self.assertRaisesRegex(ValueError, "pit_lim_on"):
+                layout_guards.validate(pkg, repair=repair)
+        self.assertEqual(ET.tostring(tm), before)
+        tm.clear()
+        self.assertIsNone(connectors._braking_margin_before_limiter(fork, first, ts, tm, 10.))
+        with self.assertRaisesRegex(ValueError, "pit_limiter_on"):
+            native.layout(pkg)
+
+    def test_explicit_types_take_priority_for_geometry_but_conflicts_block_output(self):
+        from f1_ai.games.f1_25 import connectors, layout_guards
+
+        pkg = ellipse()
+        tm = pkg.roots["TM"]
+        marker = ET.SubElement(tm, "MarkupElement", Name="legacy", SplineName="pit_1", Start=".5", End=".8")
+        attr = ET.SubElement(ET.SubElement(marker, "Attributes"), "Attribute", Type="PIT_LIM_ON")
+        fork = np.array([-110., 2., 52.])
+        first = np.array([[-103., 2., 52.]])
+        margin = connectors._braking_margin_before_limiter(fork, first, pkg.roots["TrackSpace"], tm, 10.)
+        self.assertAlmostEqual(margin, 7. + 13. + 75.)
+        with self.assertRaisesRegex(ValueError, "limiter"):
+            native.layout(pkg)
+        with self.assertRaisesRegex(ValueError, "pit_lim_on"):
+            layout_guards._find_limiter_element(tm)
+        tm.remove(tm[0])
+        marker.set("Name", "pit_limiter_on")
+        with self.assertRaisesRegex(ValueError, "pit_lim_on"):
+            layout_guards._find_limiter_element(tm)
+        attr.set("Type", "pit_lim_on")
+        self.assertIs(layout_guards._find_limiter_element(tm), marker)
+        native.layout(pkg)
+        for key in ("pit_1", "maintrack"):
+            extra = ET.SubElement(tm, "MarkupElement", Name="extra", SplineName=key, Start=".1", End=".3")
+            ET.SubElement(extra, "Attribute", Type="pit_lim_on")
+            with self.assertRaisesRegex(ValueError, "pit_lim_on"):
+                layout_guards._find_limiter_element(tm)
+            with self.assertRaisesRegex(ValueError, "limiter"):
+                native.layout(pkg)
+            tm.remove(extra)
+
     def test_short_installed_clock_cannot_change_package_pit_width(self):
         with self.assertRaisesRegex(ValueError, "(?i)pit|width|samples"):
             compute(short_pit=True)

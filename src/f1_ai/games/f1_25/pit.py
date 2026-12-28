@@ -2,6 +2,7 @@
 import numpy as np
 
 from . import dynamics as vd
+from .layout_guards import profile_limiter
 
 
 def route(package):
@@ -14,8 +15,7 @@ def route(package):
     s = np.r_[0., np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
     if (np.diff(s) <= 1e-8).any() or s[-1] > 50000:
         raise ValueError("Degenerate or oversized pit_1")
-    marker, = [m for m in package.roots["TM"].iter("MarkupElement")
-               if m.get("Name") == "pit_limiter_on" and m.get("SplineName") == "pit_1"]
+    marker = profile_limiter(package.roots["TM"])
     lo, hi = [float(marker.get(k)) for k in ("Start", "End")]
     if not 0 <= lo < hi <= 1:
         raise ValueError("Invalid limiter interval")

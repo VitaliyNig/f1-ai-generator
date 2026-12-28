@@ -8,13 +8,37 @@ import numpy as np
 from . import side_markers as side, space_lines as space, connectors
 
 
+def _limiter_types(item):
+    return [a.get("Type") for a in item.iter("Attribute") if (a.get("Type") or "").lower() == "pit_lim_on"]
+
+
+def connector_limiter(tm):
+    """Match the historical geometry probe, including untyped and incomplete input.
+
+    A missing marker gives an unknown margin. This lookup cannot authorize
+    a speed profile, a repair export or a new track package.
+    """
+    typed = [el for el in tm.iter("MarkupElement") if _limiter_types(el)]
+    rows = typed or [el for el in tm.iter("MarkupElement") if el.get("Name") == "pit_limiter_on"]
+    return next((el for el in rows if (el.get("SplineName") or "pit_1") == "pit_1"), rows[0] if rows else None)
+
+
+def profile_limiter(tm, *, require_type=False):
+    """Bind one named pit_1 interval. A typed marker must agree with that binding."""
+    rows = list(tm.iter("MarkupElement"))
+    named = [el for el in rows if el.get("Name") == "pit_limiter_on" and el.get("SplineName") == "pit_1"]
+    typed = [(el, kind) for el in rows for kind in _limiter_types(el)]
+    if len(named) != 1:
+        raise ValueError("Expected one pit_limiter_on on pit_1 matching pit_lim_on")
+    if typed and (len(typed) != 1 or typed[0][0] is not named[0]):
+        raise ValueError("Ambiguous pit limiter or conflicting pit_lim_on marker")
+    if require_type and (not typed or typed[0][1] != "pit_lim_on"):
+        raise ValueError("Export requires one explicit pit_lim_on attribute on pit_1")
+    return named[0]
+
+
 def _find_limiter_element(tm):
-    (item,) = (
-        el for el in tm.iter("MarkupElement") if any(a.get("Type") == "pit_lim_on" for a in el.iter("Attribute"))
-    )
-    if item.get("Name") != "pit_limiter_on" or item.get("SplineName") != "pit_1":
-        raise ValueError("Expected the pit limiter on pit_1")
-    return item
+    return profile_limiter(tm, require_type=True)
 
 
 def spline(ts, name):
