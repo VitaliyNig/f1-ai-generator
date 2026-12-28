@@ -87,3 +87,16 @@ Passing structural checks still leaves game behaviour, energy recovery, traffic,
 reliability, tyre stint forecasts and promotion of experimental physics unresolved.
 The production baseline stays fixed. Review requires an independent dataset and a
 separate decision before any calibration or default change.
+
+## Coverage addendum, before model comparisons
+
+A geometry-only preflight located 27 missing classified hits over five layouts.
+An invalid bank observation is different from a measured zero. Keep the primary
+measured-surface panel strict. An optional `--include-partial` panel retains
+the present solver's neutral numerical fallback on missing stations, with exact
+counts and indices, and evaluates the same metrics separately. No motion is
+exported. Never pool partial with full coverage, transfer any offsets from it,
+or call that panel a structural pass. When the measured panel is incomplete
+report descriptive folds with the number of eligible families and flag incomplete
+transfer. Hard failures and unsupported cells stay in the report. Do not patch
+the collision, substitute heights, move the route or relax any guard.
