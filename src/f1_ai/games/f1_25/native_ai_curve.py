@@ -41,6 +41,17 @@ def evaluate(coeff,t,derivative=0):
     return .5*(2*coeff[...,2,:]+6*coeff[...,3,:]*t[...,None])
 
 
+def _sample_counts(coeff,step):
+    """Bound speed along every cubic before allocating the sample grid."""
+    b0=evaluate(coeff,np.zeros(len(coeff)));b3=evaluate(coeff,np.ones(len(coeff)))
+    b1=b0+evaluate(coeff,np.zeros(len(coeff)),1)/3;b2=b3-evaluate(coeff,np.ones(len(coeff)),1)/3
+    edges=[np.linalg.norm(y-x,axis=1) for x,y in ((b0,b1),(b1,b2),(b2,b3))]
+    # Uniform parameter spacing needs a SPEED bound, not just total arc
+    # length. The Bezier derivative is a convex combination of 3*edges.
+    upper=3*np.max(np.array(edges),axis=0)
+    return np.maximum(3,np.ceil(upper/step).astype(int)+1)
+
+
 def sample(points,step=.2,counts=None,*,segments=None,with_curvature=True):
     """Sample both sides of each selected knot using the full lane's counts.
 
@@ -51,13 +62,7 @@ def sample(points,step=.2,counts=None,*,segments=None,with_curvature=True):
     coeff=coefficients(points)
     if not np.isfinite(step) or step<=0:raise ValueError('Invalid native curve sampling distance')
     if counts is None:
-        b0=evaluate(coeff,np.zeros(len(coeff)));b3=evaluate(coeff,np.ones(len(coeff)))
-        b1=b0+evaluate(coeff,np.zeros(len(coeff)),1)/3;b2=b3-evaluate(coeff,np.ones(len(coeff)),1)/3
-        edges=[np.linalg.norm(y-x,axis=1) for x,y in ((b0,b1),(b1,b2),(b2,b3))]
-        # Uniform parameter spacing needs a SPEED bound, not just total arc
-        # length. The Bezier derivative is a convex combination of 3*edges.
-        upper=3*np.max(np.array(edges),axis=0)
-        counts=np.maximum(3,np.ceil(upper/step).astype(int)+1)
+        counts=_sample_counts(coeff,step)
     counts=np.asarray(counts,int)
     if counts.shape!=(len(coeff),) or np.any(counts<3):raise ValueError('Invalid native AI segment sampling counts')
     # Include BOTH one-sided endpoint derivatives/curvatures at every knot.
