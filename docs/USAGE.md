@@ -2,6 +2,7 @@
 
 A ZIP must contain root-level metadata files named swofty.json and manifest.json. The preview accepts schema 1 track packages declaring f1_25, a track code and a single unambiguous layout in the named ERP. Multi-layout bindings, ZIP comments, encrypted files and unsupported codecs are rejected. Work on a copy from a trusted source.
 
+- `discover` lists local Steam installations and compatible builds. It reads known registration paths, Steam library lists and the F1 25 manifest, then checks the executable SHA-256 and required game data. Local paths are included in this report. Use `detect DIR` to check a specific folder. Neither command starts the game.
 - `inspect` counts resource types and reports missing geometry. It checks hashes for the selected BXML resources. It does not certify every fragment.
 - `validate` checks the main link cycle, gate references, lane geometry and presence of required resource families. This limited check cannot authorize export.
 - `profiles` uses installed VTFs in common-first order. Repeat `--class` for f1_2025, f1_2026 and f2_2025. Omit it for all available classes. Select `--team ferrari` or leave the filter unset. The installed roster can include entries without matching packaged controllers.

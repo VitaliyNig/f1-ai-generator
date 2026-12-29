@@ -38,6 +38,10 @@ DESCRIPTION = dict(
 
 def resolve(game, name):
     """Only registered operations can cross the adapter boundary."""
+    if name in ("discover", "probe"):
+        from .installation import discover, probe
+
+        return partial(discover if name == "discover" else probe, game)
     if name == "detect":
         return game.detect
     if name in ("inspect", "validate", "optimize", "profiles"):

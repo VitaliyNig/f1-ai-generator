@@ -175,6 +175,13 @@ def execute(args, *, progress=None):
             plot_data=args.plot_data,
             progress=progress,
         )
+    if op == "discover":
+        rows = handler()
+        return dict(
+            installations=[
+                dict(directory=str(row.root), compatible=row.compatible, **asdict(row.build)) for row in rows
+            ]
+        )
     if op == "detect":
         return asdict(handler(args.game))
     if op == "profiles":
@@ -210,6 +217,7 @@ def parser(parser_class=argparse.ArgumentParser):
         command = commands.add_parser(name, parents=[common], allow_abbrev=False)
         if name in (
             "detect",
+            "discover",
             "qualifying",
             "inspect",
             "validate",
@@ -242,6 +250,7 @@ def parser(parser_class=argparse.ArgumentParser):
     experiment = add("experiment")
     experiment.add_argument("--model", default=DEFAULT_LATERAL, choices=LATERAL_IDS)
     experiment.add_argument("--repeats", type=int, default=3, help="Timed runs per case, 3 to 20")
+    add("discover")
     add("detect").add_argument("game", type=Path)
     for name in ("inspect", "validate", "optimize", "profiles"):
         cmd = add(name)
