@@ -1,0 +1,18 @@
+[
+  {
+    "name": "Python",
+    "version": "3.14.11",
+    "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.zip",
+    "size": 33331552,
+    "sha256": "3cc72b5a42e613a1927f9fcf8c595760164fb488ec86db37bda4d6c6f0e75d6e",
+    "license": "https://www.python.org/psf/license/"
+  },
+  {
+    "name": "NumPy",
+    "version": "2.5.3",
+    "url": "https://files.pythonhosted.org/packages/a4/73/d2c08231e4fde7e415501fd02c715d96e98599b2d8384445933944152984/numpy-2.5.3-cp314-cp314-win_amd64.whl",
+    "size": 12698179,
+    "sha256": "2c25dfa72943e4336ddb6b0ee4277b47a0c85bede0807530ec68103bf58e2c10",
+    "license": "https://numpy.org/doc/stable/license.html"
+  }
+]
