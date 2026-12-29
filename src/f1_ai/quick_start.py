@@ -149,11 +149,7 @@ class Home:
     def saved(self):
         return bool(
             self.report
-            and self.report.get("trajectory", {}).get("applied")
-            and self.report.get("trajectory", {}).get("archive_readback")
-            and self.report.get("export", {}).get("source_unchanged")
-            and not self.report.get("export", {}).get("verification_only", False)
-            and self.report.get("status") == "Passed"
+            and desktop.applied(self.report)
             and not (self.issue and self.issue[0] == "missing")
         )
 
@@ -487,6 +483,12 @@ class Home:
         else:
             self.root.after_cancel(self.timer)
             self.root.destroy()
+
+    def pit_details(self):
+        self.open_tools()
+        if self.tools and self.tools.root.winfo_exists():
+            self.tools.root.update_idletasks()
+            self.tools.focus_pit()
 
     def open_tools(self):
         if self.job or self.closing:

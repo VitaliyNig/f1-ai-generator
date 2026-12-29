@@ -766,7 +766,7 @@ class Dashboard:
         self._text(114, 246, str(app.output.parent), 14, SOFT, limit=423)
         stats = [
             (tr("Машин", "Vehicles"), str(len(data["vehicles"]))),
-            (tr("Смещено ворот", "Lap gates shifted"), str(line["gate_validation"]["gates_shifted"])),
+            (tr("Смещено точек круга", "Lap gates shifted"), str(line["gate_validation"]["gates_shifted"])),
             (
                 tr("Δ круга по модели", "Model lap change"),
                 f"{delta:+.3f}".replace(".", tr(",", ".")) + tr(" с", " s"),
@@ -792,6 +792,10 @@ class Dashboard:
         )
         pit = data.get("pit_clearance", {})
         if pit.get("status") == "Rejected":
+            locations = pit.get("locations", {})
+            if data.get("plot", {}).get("pit_points_m") and (locations.get("sections") or locations.get("tightest")):
+                self._button("pit_map", 402, 393, 144, 34, tr("На карте", "Show on map"), app.pit_details,
+                             flat="#342b23", fg=GOLD, size=14, stroke="#6b5034")
             if not pit["checks"]["steering"]:
                 now = f"{pit['curvature']['minimum_radius_m']:.2f}"
                 need = f"{pit['curvature']['required_radius_m']:.2f}"

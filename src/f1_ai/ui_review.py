@@ -25,7 +25,7 @@ def _pit_checks(pit, t):
         f"Обочина — {t(options['shoulder']).lower()}. Запас ±{tier['total_lateral_m']:.2f} м и ±{tier['total_yaw_deg']:.0f}°."
     ))
     for title, count in (("Стены", body["wall_bad"]), ("Днище", body["floor_bad"]),
-                         ("Опора колёс", body["wheel_bad"]), ("Габариты в TS", axis["trackspace_bad"]),
+                         ("Опора колёс", body["wheel_bad"]), ("Границы движения", axis["trackspace_bad"]),
                          ("Центр машины", axis["pit_centre_bad"])):
         yield "Rejected" if count else "Passed", title, f"Точек с замечаниями — {count}"
     radius = pit["curvature"]

@@ -404,9 +404,10 @@ class Window:
         self.cue_toggle = ttk.Checkbutton(map_controls, text=self.t.choose("DRL и передачи", "DRL and gears"),
                                          variable=self.show_cues, command=self._markers)
         self.focus_button = ttk.Button(map_controls, text=self.t.choose("К замечанию", "Next issue"),
-                                       command=self._focus_pit)
-        self.map_message = self._label(map_controls, "", fg=MUTED, font=SMALL, wraplength=220)
-        self.map_message.pack(side="left", padx=10)
+                                       command=self.focus_pit)
+        self.map_message = self._label(track, "", fg=MUTED, font=SMALL, wraplength=560)
+        self.map_message.pack(side="bottom", padx=10, anchor="w")
+        track.bind("<Configure>", lambda e: self.map_message.configure(wraplength=max(200, e.width-28)))
         ttk.Button(map_controls, text=self.t("Fit"), width=8, command=lambda: self.track.fit()).pack(side="right")
         self.track = CircuitMap(track, words=self.t)
         self.track.pack(fill="both", expand=True)
@@ -1034,7 +1035,7 @@ class Window:
     def _plot(self, _event=None):
         self.graph.set(self.views.get(self.series.get()))
 
-    def _focus_pit(self):
+    def focus_pit(self):
         self.map_message.configure(text=self.track.focus_pit())
 
     def _markers(self):

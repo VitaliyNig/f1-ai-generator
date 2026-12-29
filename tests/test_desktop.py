@@ -229,3 +229,23 @@ class Desktop(unittest.TestCase):
         self.assertEqual(en.chart(chart).title, "Pit speed")
         self.assertEqual(ru.quantity("13.40 s"), "13,40 с")
         self.assertEqual(ru.quantity("1.27"), "1.27")
+
+    def test_saved_copy_requires_every_requested_change_to_survive_readback(self):
+        report = dict(status="Passed", export=dict(source_unchanged=True, verification_only=False),
+                      trajectory=dict(applied=True, archive_readback=True), settings={})
+        self.assertTrue(desktop.applied(report))
+        report["settings"]["driver_guidance"] = "driver-guidance/1"
+        self.assertFalse(desktop.applied(report))
+        report["guidance"] = dict(applied=True, archive_readback=True)
+        self.assertTrue(desktop.applied(report))
+        report["pit_correction"] = dict(accepted=True, applied=True)
+        self.assertFalse(desktop.applied(report))
+        report["pit_correction"]["archive_readback"] = True
+        self.assertTrue(desktop.applied(report))
+        report["settings"]["require_pit_clearance"] = True
+        report["pit_clearance"] = dict(status="Rejected")
+        self.assertFalse(desktop.applied(report))
+        report["pit_clearance"]["status"] = "Passed"
+        self.assertTrue(desktop.applied(report))
+        report["export"]["verification_only"] = True
+        self.assertFalse(desktop.applied(report))

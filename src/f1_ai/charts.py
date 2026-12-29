@@ -89,7 +89,9 @@ class CircuitMap(Plot):
         tightest = locations.get("tightest", {})
         self.tightest = tightest.get("sample", -1)
         if 0 <= self.tightest < len(pit):
-            turn = dict(tightest, first_sample=self.tightest, last_sample=self.tightest)
+            radius = data["pit_clearance"].get("curvature", {})
+            turn = dict(tightest, first_sample=self.tightest, last_sample=self.tightest,
+                        actual=radius.get("minimum_radius_m"), target=radius.get("required_radius_m"))
             self.issues.append(turn)
             self.issues.sort(key=lambda row: row["first_sample"])
         self.issue_index = -1
@@ -97,6 +99,7 @@ class CircuitMap(Plot):
 
     def fit(self, _event=None):
         self.zoom = 1.0
+        self.focused = None
         self.dx = self.dy = 0.0
         self.start = None
         self.markers = []
@@ -108,17 +111,7 @@ class CircuitMap(Plot):
             return ""
         self.issue_index = (self.issue_index+1) % len(self.issues)
         item = self.issues[self.issue_index]
-        first, last = item["first_sample"], item["last_sample"]
-        subset = self.model[2][first:last+1]
-        xs, _, zs = zip(*subset)
-        w, h = self.winfo_width(), self.winfo_height()
-        bounds = [*self.model[0], *self.model[1], *self.model[2]]
-        ax, _, az = zip(*bounds)
-        base = min((w-94)/max(max(ax)-min(ax), 1.), max(5, h-90)/max(max(az)-min(az), 1.))
-        fit = min((w-140)/max(max(xs)-min(xs), 40.), (h-130)/max(max(zs)-min(zs), 30.))
-        self.zoom = min(96., max(1., fit/max(base, .001)))
-        self.dx = (max(ax)+min(ax)-max(xs)-min(xs))*.5*base*self.zoom
-        self.dy = (max(zs)+min(zs)-max(az)-min(az))*.5*base*self.zoom
+        self.focused = item
         self.redraw()
         label = self.t.choose("Пит-лейн", "Pit lane") + f"  {self.issue_index+1}/{len(self.issues)}"
         if "start_m" in item:
@@ -126,7 +119,11 @@ class CircuitMap(Plot):
         if reasons := pit_causes(item, self.t.choose):
             label += "  ·  " + reasons
         if "at_m" in item:
-            label += self.t.choose("  ·  Радиус", "  ·  Radius") + f"  {item['at_m']:.0f} {self.t('m')}"
+            label += f"  ·  {item['at_m']:.0f} {self.t('m')}" + self.t.choose(" от въезда", " from entry")
+        if item.get("actual") is not None and item.get("target") is not None:
+            current, needed = (self.t.number(f"{item[k]:.2f}") for k in ("actual", "target"))
+            label += self.t.choose(f"  ·  радиус {current} м при минимуме {needed} м",
+                                   f"  ·  radius {current} m, minimum {needed} m")
         return label
 
     def _begin(self, event):
@@ -135,6 +132,7 @@ class CircuitMap(Plot):
     def _drag(self, event):
         if self.start:
             x, y, dx, dy = self.start
+            self.focused = None
             self.dx, self.dy = dx + event.x - x, dy + event.y - y
             self.redraw()
 
@@ -142,6 +140,7 @@ class CircuitMap(Plot):
         self._zoom(event.x, event.y, 1.3 if event.delta > 0 else 1 / 1.3)
 
     def _zoom(self, x, y, step):
+        self.focused = None
         zoom = min(96.0, max(1.0, self.zoom * step))
         if zoom == 1.0:
             self.fit()
@@ -183,8 +182,16 @@ class CircuitMap(Plot):
         points = [*original, *candidate, *pit]
         ax, _, az = zip(*points)
         span_x, span_z = max(ax) - min(ax), max(az) - min(az)
-        scale = min((w - 94) / max(span_x, 1.0), max(5, h - 90) / max(span_z, 1.0)) * self.zoom
+        base_scale = min((w - 94) / max(span_x, 1.0), max(5, h - 90) / max(span_z, 1.0))
         mid_x, mid_z = (max(ax) + min(ax)) / 2, (max(az) + min(az)) / 2
+        if self.focused:
+            first, last = self.focused["first_sample"], self.focused["last_sample"]
+            xs, _, zs = zip(*pit[first:last+1])
+            fit = min((w-140)/max(max(xs)-min(xs), 40.), (h-130)/max(max(zs)-min(zs), 30.))
+            self.zoom = min(96., max(1., fit/max(base_scale, .001)))
+            self.dx = (mid_x-(max(xs)+min(xs))*.5)*base_scale*self.zoom
+            self.dy = ((max(zs)+min(zs))*.5-mid_z)*base_scale*self.zoom
+        scale = base_scale * self.zoom
 
         def xy(pt):
             return w / 2 + self.dx + (pt[0] - mid_x) * scale, h / 2 + self.dy - (pt[2] - mid_z) * scale

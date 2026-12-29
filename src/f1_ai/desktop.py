@@ -254,6 +254,28 @@ class Result:
     data: dict
 
 
+def applied(report):
+    """Check all requested save receipts before presenting a published ZIP."""
+    settings = report.get("settings", {})
+    export = report.get("export", {})
+    if (report.get("status") != "Passed" or not export.get("source_unchanged")
+            or export.get("verification_only", True)):
+        return False
+
+    def written(part):
+        return bool(part.get("applied") and part.get("archive_readback"))
+
+    if not written(report.get("trajectory", {})):
+        return False
+    if settings.get("driver_guidance") or "guidance" in report:
+        if not written(report.get("guidance", {})):
+            return False
+    repair = report.get("pit_correction", {})
+    if repair.get("accepted") and not written(repair):
+        return False
+    return not settings.get("require_pit_clearance") or report.get("pit_clearance", {}).get("status") == "Passed"
+
+
 def runner():
     return [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "f1_ai"]
 
