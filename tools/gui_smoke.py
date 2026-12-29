@@ -1,6 +1,7 @@
 """Verify the bundled Tk runtime and the packaged GUI-to-CLI round trip."""
 
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -14,7 +15,7 @@ from f1_ai.gui import Window
 
 def check_home(parent):
     """Exercise both languages and the new UI states with invented data only."""
-    from f1_ai.quick_start import Home
+    from f1_ai.quick_start import Home, language
 
     screen = tk.Toplevel(parent)
     screen.attributes("-alpha", 0.0)
@@ -34,7 +35,7 @@ def check_home(parent):
         ):
             raise RuntimeError("The empty home screen is not guarded")
         app.view.buttons["language"].invoke()
-        if button.cget("text") != "Calculate and apply all":
+        if button.cget("text") != "Calculate and apply all" or language() != "en":
             raise RuntimeError("The language switch did not update the action")
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder)
@@ -67,7 +68,7 @@ def check_home(parent):
                 ),
                 plot=route,
                 vehicles={},
-                export=dict(source_unchanged=True, size_bytes=4),
+                export=dict(source_unchanged=True, verification_only=False, size_bytes=4),
             )
             app._finish("apply", desktop.Result(0, result))
             if app.saved:
@@ -77,6 +78,14 @@ def check_home(parent):
             app._finish("apply", desktop.Result(0, unconfirmed))
             if app.saved:
                 raise RuntimeError("The home screen trusted an unverified output")
+            for invalid in (
+                dict(result, export=dict(result["export"], verification_only=True)),
+                dict(result, settings=dict(driver_guidance="driver-guidance/1")),
+                dict(result, pit_correction=dict(accepted=True, applied=True, archive_readback=False)),
+            ):
+                app._finish("apply", desktop.Result(0, invalid))
+                if app.saved:
+                    raise RuntimeError("The home screen trusted a missing receipt")
             app._finish("apply", desktop.Result(0, result))
             if not app.saved or app.ready:
                 raise RuntimeError("The home screen did not show the checked copy")
@@ -94,7 +103,17 @@ def check():
     errors = []
     root.report_callback_exception = lambda kind, value, trace: errors.append(str(value))
     try:
-        home = check_home(root)
+        key = "LOCALAPPDATA" if os.name == "nt" else "XDG_CONFIG_HOME"
+        previous = os.environ.get(key)
+        with tempfile.TemporaryDirectory() as profile:
+            os.environ[key] = profile
+            try:
+                home = check_home(root)
+            finally:
+                if previous is None:
+                    del os.environ[key]
+                else:
+                    os.environ[key] = previous
         app = Window(root)
         for action in desktop.ACTIONS.values():
             app.mode.set(action.title)
