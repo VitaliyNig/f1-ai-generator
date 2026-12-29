@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.1 · Separate Windows packages
+
+- Keep the complete offline application local. The F1 25 adapter, native output, solver, clearance model and existing formats remain at the alpha.26 baseline.
+- Share the synthetic reference car with a separate Creator package for analysing a supplied CSV line. Core 0.4.0, adapter 0.14.0, API 1. See [distribution scope](docs/DISTRIBUTION.md).
+
 ## 0.1.0-alpha.26 · Pit surface calibration
 
 - Recognize connected paved surfaces under tyres and check raised obstacles relative to the measured road slope in F1 25. Preserve source material identities, steering limits, pose coverage and the 30 cm reserve.
