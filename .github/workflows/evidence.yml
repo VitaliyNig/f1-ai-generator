@@ -1,0 +1,163 @@
+name: Evidence
+on:
+  pull_request:
+  push:
+    branches: [main, migration/standalone]
+permissions:
+  contents: read
+
+# The initial charter has no executable tests. Bootstrap pushes retain the
+# original six controls and the first pinned three-law version separately.
+env:
+  REFERENCE: ${{ github.event.pull_request.base.sha && github.event.pull_request.base.sha != '76aee42dbc392f71cd9dd82b051e47230ecbcbf4' && github.event.pull_request.base.sha || 'b17e608de3e1acfaa97c37da35c46b4d466358fc' }}
+  PHYSICS_REFERENCE: ${{ github.event.pull_request.base.sha && github.event.pull_request.base.sha != '76aee42dbc392f71cd9dd82b051e47230ecbcbf4' && github.event.pull_request.base.sha || 'b429f61856fe63e6e7d35432103adba6b8968973' }}
+  CONTROLS: e3d2df9413bf27a00d63921247b6bb651b0c2a2a
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      classic: ${{ steps.measure.outputs.classic }}
+      reference: ${{ steps.measure.outputs.reference }}
+      projected: ${{ steps.measure.outputs.projected }}
+      bounded: ${{ steps.measure.outputs.bounded }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ env.REFERENCE }}
+          path: baseline
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ env.CONTROLS }}
+          path: controls
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14'
+      - name: Install checked Linux wheels
+        run: |
+          test "$(git -C controls rev-parse HEAD)" = "$CONTROLS"
+          python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r controls/.github/ci.lock
+          python -m pip check
+      - name: Select a common numerical CPU target
+        run: |
+          echo "NPY_DISABLE_CPU_FEATURES=$(python -I -c 'from numpy._core import _multiarray_umath as n; print(",".join(n.__cpu_dispatch__))')" >> "$GITHUB_ENV"
+          echo "OPENBLAS_CORETYPE=Nehalem" >> "$GITHUB_ENV"
+          echo "GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-AVX512F,-FMA,-FMA4,-AVX" >> "$GITHUB_ENV"
+      - name: Verify native math dispatch
+        run: |
+          python -I - <<'PY'
+          import numpy as np
+          from numpy._core import _multiarray_umath as n
+          for name in ("sin", "cos"):
+              target = n.__cpu_targets_info__[name]["dd"]["current"]
+              print(name, target)
+              if not target.lower().startswith("baseline"):
+                  raise RuntimeError("Unable to select common CPU target")
+          print("NumPy", np.__version__, "baseline", n.__cpu_baseline__)
+          PY
+      - name: Static, contract and integration tests
+        run: |
+          ruff check candidate/src candidate/tests candidate/tools --select F821,F822,F823,E9,F63
+          export PYTHONPATH="$PWD/candidate/src"
+          python controls/tools/check_suite.py controls/tests
+          python controls/tools/check_suite.py baseline/tests controls/tests
+          python controls/tools/check_suite.py candidate/tests controls/tests baseline/tests
+      - name: Run numerical scenarios
+        id: measure
+        run: |
+          export PYTHONPATH="$PWD/candidate/src"
+          mkdir results
+          python -m f1_ai benchmark --human --out results/classic.json
+          for name in reference projected bounded; do
+            python -m f1_ai experiment --model "$name/1" --repeats 3 --human --out "results/$name.json"
+          done
+          for name in classic reference projected bounded; do
+            test "$(stat -c %s "results/$name.json")" -le 81920
+            printf '%s=%s\n' "$name" "$(base64 -w0 "results/$name.json")" >> "$GITHUB_OUTPUT"
+          done
+
+  evidence:
+    needs: candidate
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ env.CONTROLS }}
+          path: controls
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ env.REFERENCE }}
+          path: baseline
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ env.PHYSICS_REFERENCE }}
+          path: physics
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14'
+      - name: Recompute trusted baselines on a fresh runner
+        run: |
+          test "$(git -C controls rev-parse HEAD)" = "$CONTROLS"
+          test "$(git -C baseline rev-parse HEAD)" = "$REFERENCE"
+          test "$(git -C physics rev-parse HEAD)" = "$PHYSICS_REFERENCE"
+          python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r controls/.github/ci.lock
+          python -m pip check
+      - name: Select a common numerical CPU target
+        run: |
+          echo "NPY_DISABLE_CPU_FEATURES=$(python -I -c 'from numpy._core import _multiarray_umath as n; print(",".join(n.__cpu_dispatch__))')" >> "$GITHUB_ENV"
+          echo "OPENBLAS_CORETYPE=Nehalem" >> "$GITHUB_ENV"
+          echo "GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-AVX512F,-FMA,-FMA4,-AVX" >> "$GITHUB_ENV"
+      - name: Verify native math dispatch
+        run: |
+          python -I - <<'PY'
+          import numpy as np
+          from numpy._core import _multiarray_umath as n
+          for name in ("sin", "cos"):
+              target = n.__cpu_targets_info__[name]["dd"]["current"]
+              print(name, target)
+              if not target.lower().startswith("baseline"):
+                  raise RuntimeError("Unable to select common CPU target")
+          print("NumPy", np.__version__, "baseline", n.__cpu_baseline__)
+          PY
+      - name: Measure reference reports
+        run: |
+          mkdir evidence
+          PYTHONPATH=baseline/src python -m f1_ai benchmark --human --out evidence/classic-before.json
+          for name in reference projected bounded; do
+            PYTHONPATH=physics/src python -m f1_ai experiment --model "$name/1" --repeats 3 --human --out "evidence/$name-before.json"
+          done
+      - name: Validate data and compare with pinned controls
+        env:
+          AFTER_CLASSIC: ${{ needs.candidate.outputs.classic }}
+          AFTER_REFERENCE: ${{ needs.candidate.outputs.reference }}
+          AFTER_PROJECTED: ${{ needs.candidate.outputs.projected }}
+          AFTER_BOUNDED: ${{ needs.candidate.outputs.bounded }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$PR_BASE" ] && [ "$PR_BASE" != "$REFERENCE" ]; then
+            echo 'Charter comparison **Not Tested**. The first compatible baseline for each protocol is listed below.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          python -I controls/tools/check_evidence.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: numerical-evidence
+          path: evidence/*.json
+          retention-days: 14
+          if-no-files-found: warn

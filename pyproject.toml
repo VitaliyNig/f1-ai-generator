@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "f1-ai-generator"
+version = "0.1.0a26"
+license = "MIT"
+requires-python = ">=3.14"
+description = "Racing line analysis, 3D speed profiles and native AI synthesis"
+dependencies = ["numpy>=2.3,<3", "scipy>=1.16,<2"]
+
+[project.optional-dependencies]
+ocp = ["casadi>=3.7,<4"]
+pit = ["embreex==4.4.0"]
+
+[project.scripts]
+f1-ai = "f1_ai.cli:main"
+
+[project.gui-scripts]
+f1-ai-gui = "f1_ai.gui:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
