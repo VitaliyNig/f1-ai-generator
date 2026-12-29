@@ -59,7 +59,12 @@ def check_home(parent):
             app._finish("validate", desktop.Result(0, preview))
             result = dict(
                 status="Passed",
-                trajectory=dict(applied=True, laps=dict(delta_s=-0.01), gate_validation=dict(gates_shifted=3)),
+                trajectory=dict(
+                    applied=True,
+                    archive_readback=True,
+                    laps=dict(delta_s=-0.01),
+                    gate_validation=dict(gates_shifted=3),
+                ),
                 plot=route,
                 vehicles={},
                 export=dict(source_unchanged=True, size_bytes=4),
@@ -68,6 +73,10 @@ def check_home(parent):
             if app.saved:
                 raise RuntimeError("A missing result was displayed as saved")
             app.output.write_bytes(b"test")
+            unconfirmed = dict(result, trajectory=dict(result["trajectory"], archive_readback=False))
+            app._finish("apply", desktop.Result(0, unconfirmed))
+            if app.saved:
+                raise RuntimeError("The home screen trusted an unverified output")
             app._finish("apply", desktop.Result(0, result))
             if not app.saved or app.ready:
                 raise RuntimeError("The home screen did not show the checked copy")

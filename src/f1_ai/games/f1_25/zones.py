@@ -42,7 +42,7 @@ class Profiles:
             },
         )
 
-    def repair(self, package, report, *, new_line=False):
+    def repair(self, package, report, *, new_line=False, reserve=()):
         """Close a measured gap by moving adjacent bounds.
 
         Search at most two gates on either side. An applied OCP may also
@@ -50,7 +50,9 @@ class Profiles:
         pairing, ch0 resolution and strict reduction of uncovered minima.
         A successful proposal must pass a second full fleet solve.
         """
-        edits = _pit_annotations(package, report['problems'])
+        if reserve and not new_line:
+            raise ValueError("Approach comparison requires a new main racing line")
+        edits = _pit_annotations(package, [*report['problems'], *reserve])
         report = self.check(package) if edits else report
         if new_line:
             anchors, report = _main_anchors(package, report, self.check)
@@ -353,6 +355,8 @@ def _pit_annotations(package, problems):
                 new_zone=issue["kind"] == "pit apex without corner zone",
             )
         )
+        if "approach_evidence" in issue:
+            changes[-1]["approach_evidence"] = issue["approach_evidence"]
     # Fit new IDs between any authored ones without renumbering an existing brake.
     for row in changes:
         location = order[row["new_brake_gate"]]

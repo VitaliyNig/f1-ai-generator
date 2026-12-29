@@ -308,3 +308,113 @@ class GuidedTests(unittest.TestCase):
         self.assertEqual((changes[0]["before"], changes[0]["after"]), (0, 79))
         self.assertEqual(source.find("brake_lines")[0].get("gate_id"), "0")
         self.assertEqual(case.roots["AISplineData"].find("brake_lines")[0].get("gate_id"), "79")
+
+    def test_pit_entry_reserve_preserves_both_clocks_and_requires_the_same_bend_and_vehicle(self):
+        from f1_ai.games.f1_25 import export_plan as plan
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        key = "test-team"
+        now = dict(
+            kind="pit bend without corner annotation",
+            route="pit",
+            gate=15,
+            phase="before_910",
+            braking_kmh=19,
+            needs_braking=False,
+            covered_by_zone=False,
+            station_m=73.0,
+            braking_witness=dict(source=key, row=6, tyre="wet"),
+        )
+        then = dict(
+            now,
+            kind="pit apex without corner zone",
+            needs_braking=True,
+            braking_kmh=38,
+            braking_witness=dict(source=key, row=8, tyre="dry"),
+        )
+        job = SimpleNamespace(
+            original_main=(object(), object()),
+            inputs={key: {"VPTimes": {}}},
+            report={"vehicles": {key: {"vp": native.digest(b"new")}}},
+        )
+        prior = Mock()
+        prior.solve.return_value = ({"vp_times": b"old"}, {})
+        with (
+            patch.object(native, "original_approach", return_value=prior) as previous,
+            patch.object(plan.zones, "Profiles") as profile,
+        ):
+
+            def check(warning=now, issue=then):
+                profile.return_value.check.return_value = {"problems": [issue]}
+                return plan._entry_reserve(job, {"warnings": [warning]}, None)
+
+            for updates in (
+                dict(phase="from_911"),
+                dict(route="track"),
+                dict(covered_by_zone=True),
+                dict(braking_kmh=None),
+                dict(needs_braking=True),
+                dict(braking_witness=None),
+            ):
+                self.assertEqual(check(warning=dict(now, **updates)), [])
+            previous.assert_not_called()
+            for updates in (
+                dict(phase="between_910_911"),
+                dict(gate=14),
+                dict(station_m=75.0),
+                dict(route="track"),
+                dict(needs_braking=False),
+                dict(braking_witness=dict(source="different")),
+            ):
+                self.assertEqual(check(issue=dict(then, **updates)), [])
+            (change,) = check()
+            proof = change["approach_evidence"]
+            self.assertEqual((proof["before_kmh"], proof["after_kmh"]), (38, 19))
+            self.assertEqual(
+                (proof["original_vp_sha256"], proof["applied_vp_sha256"]),
+                (native.digest(b"old"), native.digest(b"new")),
+            )
+            self.assertEqual(proof["vehicle"], key)
+            prior.solve.assert_called_with(key, include_strategy=False)
+            job.original_main = None
+            self.assertEqual(check(), [])
+        self.assertNotIn("approach_evidence", then)
+
+    def test_previous_approach_rebuilds_main_grid_without_changing_pit_or_active_job(self):
+        from f1_ai.games.f1_25.conditions import Conditions
+        from dataclasses import replace
+
+        prior = native.layout(ellipse())
+        current = ellipse()
+        current.roots["AISplineData"].find("gates")[3].find("position").set("x", "160")
+        geometry = native.layout(current)
+        grids = synthesis.vp_route_grids(geometry[0], geometry[2])
+        conditions = Conditions({}, "medium", 1.0, grids, {}, {}, None, None, None)
+        job = native.Job(
+            current,
+            None,
+            {},
+            geometry,
+            grids,
+            {},
+            {},
+            {},
+            conditions,
+            {},
+            strategy=object(),
+            original_main=(prior[0], None),
+            plot_data=True,
+        )
+        baseline = native.original_approach(job)
+        self.assertIs(baseline.geometry[0], prior[0])
+        self.assertIsNot(baseline.geometry[0], job.geometry[0])
+        self.assertIs(baseline.conditions.grids, baseline.grids)
+        self.assertIsNone(baseline.strategy)
+        self.assertIsNone(baseline.original_main)
+        self.assertFalse(baseline.plot_data)
+        self.assertNotEqual(baseline.grids[0]["length_m"], job.grids[0]["length_m"])
+        self.assertTrue(np.array_equal(baseline.grids[1]["points_xyz"], job.grids[1]["points_xyz"]))
+        self.assertIsNotNone(job.strategy)
+        with self.assertRaisesRegex(ValueError, "different pit routes"):
+            native.original_approach(replace(job, geometry=(*geometry[:3], (0.1, 0.8))))

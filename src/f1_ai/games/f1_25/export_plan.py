@@ -41,6 +41,68 @@ def _path(track, key, suffix):
     return f"eaid://environment_package/tracks/{track}/ai/{key}/{key.split('/')[1]}.{suffix}"
 
 
+def _entry_reserve(job, review, progress):
+    """Preserve measured pre-transfer PIT demand on the very same entry bend.
+
+    A new main approach speed changes block 1 even though the PIT path stays
+    fixed. Only re-evaluate the vehicles that witnessed a now-mild unmarked
+    entry. Keep the two VP populations separate. Never import an old clock.
+    """
+    if not job.original_main:
+        return []
+    requests = {}
+    for warning in review["warnings"]:
+        witness = warning.get("braking_witness") or {}
+        key = witness.get("source")
+        if (
+            warning["kind"] == "pit bend without corner annotation"
+            and warning.get("route") == "pit"
+            and warning.get("phase") == "before_910"
+            and warning.get("needs_braking") is False
+            and warning.get("covered_by_zone") is False
+            and warning.get("braking_kmh") is not None
+            and key in job.inputs
+            and "VPTimes" in job.inputs[key]
+        ):
+            requests.setdefault(key, {})[warning["gate"]] = warning
+    if not requests:
+        return []
+    source = native.original_approach(job)
+    found = {}
+    for key, bends in sorted(requests.items()):
+        if progress:
+            progress(0, 0, "Checking the original pit approach")
+        files, _ = source.solve(key, include_strategy=False)
+        profile = zones.Profiles()
+        profile.add(key, files["vp_times"])
+        audit = profile.check(source.package)
+        for previous in audit["problems"]:
+            current = bends.get(previous.get("gate"))
+            if (
+                not current
+                or previous.get("kind") != "pit apex without corner zone"
+                or previous.get("route") != "pit"
+                or previous.get("phase") != "before_910"
+                or previous.get("braking_kmh") is None
+                or not previous.get("needs_braking")
+                or previous.get("covered_by_zone") is not False
+                or previous["braking_witness"]["source"] != key
+                or previous["station_m"] != current["station_m"]
+            ):
+                continue
+            evidence = dict(
+                vehicle=key,
+                before_kmh=previous["braking_kmh"],
+                after_kmh=current["braking_kmh"],
+                original_witness=previous["braking_witness"],
+                applied_witness=current["braking_witness"],
+                original_vp_sha256=native.digest(files["vp_times"]),
+                applied_vp_sha256=job.report["vehicles"][key]["vp"],
+            )
+            found[previous["gate"]] = dict(previous, approach_evidence=evidence)
+    return list(found.values())
+
+
 class Edits:
     """Bind the final controller matrix, layout and calculated resources by full ID."""
 
@@ -129,11 +191,13 @@ class Edits:
         job.settings["repair_zones"] = bool(repair_zones)
         report = native.solve_all(job, collect=self.collect, progress=progress)
         review = self.profiles.check(job.package)
-        if not review["passed"] and repair_zones:
+        new_line = "optimized_line" in job.settings
+        reserve = _entry_reserve(job, review, progress) if new_line and repair_zones else []
+        if repair_zones and (not review["passed"] or reserve):
             first = {k: v.get("vp") for k, v in report["vehicles"].items()}
             if progress:
                 progress(0, len(job.inputs), "Rechecking braking zones and recalculating the fleet")
-            edits = self.profiles.repair(job.package, review, new_line="optimized_line" in job.settings)
+            edits = self.profiles.repair(job.package, review, new_line=new_line, reserve=reserve)
             report["layout"]["changes"].extend(edits)
             report["timing_s"]["first_solve"] = report["timing_s"]["solve"]
             # Controllers, route coordinates, clocks and all existing brake
@@ -156,6 +220,9 @@ class Edits:
                 + ". Use --repair-zones to try a bounded corner correction."
             )
         report["corner_coverage"] = self.profiles.summary(review)
+        if new_line and review["warnings"]:
+            report["corner_coverage"]["findings"] = review["warnings"]
+            report["warnings"].append("Review the remaining corner annotations in corner_coverage.findings.")
         return report
 
     def finish(self):

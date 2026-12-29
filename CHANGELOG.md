@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.19 · Pit approach verification
+
+- Preserve a confirmed pit entry braking zone when the selected main line changes the approach speed. Keep both sets of measured evidence and calculate every published profile on the applied line. F1 25 adapter 0.11.1.
+- Show the reason for the added marker, remaining corner warnings and donor race length concerns in the desktop report. Require verified archive readback before displaying a saved result.
+
 ## 0.1.0-alpha.18 · Calculate and apply all
 
 - Discover compatible Steam installations automatically. Open a Swofty archive by choosing it or dropping it on the new home screen. English and Russian are available for this workflow.

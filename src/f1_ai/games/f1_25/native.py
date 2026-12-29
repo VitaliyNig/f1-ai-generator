@@ -1,5 +1,5 @@
 """F1 25 native brake and VP synthesis on a checked, existing package layout."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 import re
@@ -274,6 +274,21 @@ class Job:
                     row["artifacts"][suffix] = digest(extra[suffix])
                     row["change_count"] += int(extra[suffix] != data[kind]["data"][0])
         return files, row
+
+
+def original_approach(job):
+    """Use the unshifted main route with the identical repaired PIT, fleet, terrain and controller binding."""
+    if job.original_main is None or job.conditions is None or job.added_ids:
+        raise ValueError("An original approach requires measured inputs before marker corrections")
+    ais, _ = job.original_main
+    package = replace(job.package, roots=dict(job.package.roots, AISplineData=ais))
+    geometry = layout(package)
+    grids = model.vp_route_grids(ais, geometry[2], job.conditions.terrain)
+    if not np.array_equal(grids[1]["points_xyz"], job.grids[1]["points_xyz"]) or geometry[3] != job.geometry[3]:
+        raise ValueError("Cannot compare pit approaches on different pit routes")
+    return replace(job, package=package, geometry=geometry, grids=grids,
+                   conditions=replace(job.conditions, grids=grids), plot_data=False, report={},
+                   strategy=None, original_main=None)
 
 
 def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=None,

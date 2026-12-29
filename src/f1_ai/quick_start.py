@@ -114,6 +114,7 @@ class Home:
         return bool(
             self.report
             and self.report.get("trajectory", {}).get("applied")
+            and self.report.get("trajectory", {}).get("archive_readback")
             and self.report.get("export", {}).get("source_unchanged")
             and not self.report.get("export", {}).get("verification_only", False)
             and self.report.get("status") == "Passed"

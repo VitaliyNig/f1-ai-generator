@@ -95,7 +95,7 @@ def sections(app):
     yield (
         "normal",
         tr(
-            "Исходный архив совпадает с оригиналом побайтово. Игра не запускалась.",
+            "Исходный ZIP проверен и не изменился. Игра не запускалась.",
             "The source ZIP is byte-identical to the input. The game was not started.",
         ),
     )
@@ -168,11 +168,20 @@ def sections(app):
                     tr("Исправлено соединение пит-лейна с трассой.", "Reconnected the pit lane to the main route."),
                 )
             elif "brake_id" in raw:
+                marker = raw["brake_id"]
                 yield (
                     "normal",
-                    tr("Добавлен маркер торможения на пит-лейне ", "Added pit brake marker ")
-                    + str(raw["brake_id"]),
+                    tr(f"На пит-лейне добавлен маркер торможения {marker}.", f"Added pit brake marker {marker}."),
                 )
+                if approach := raw.get("approach_evidence"):
+                    v0, v1 = approach["before_kmh"], approach["after_kmh"]
+                    yield (
+                        "normal",
+                        tr(
+                            f"На входе в боксы снижение скорости по модели составило {v0} км/ч до оптимизации и {v1} км/ч после неё. Зона учитывает оба варианта.",
+                            f"Pit entry speed dropped by {v0} km/h on the original line and {v1} km/h on the new line. The zone covers both approaches.",
+                        ),
+                    )
     yield ("title", tr("На что обратить внимание", "Review before use"))
     if pit.get("status") == "Rejected":
         yield (
@@ -199,6 +208,22 @@ def sections(app):
             tr(
                 "Целевые показатели плавности выполнены не по всему кругу. Это ограничение было и в исходной трассе.",
                 "Both input and output miss one or more full-lap smoothness targets.",
+            ),
+        )
+    if count := data.get("corner_coverage", {}).get("warnings"):
+        yield (
+            "warning",
+            tr(
+                f"Замечаний к разметке поворотов — {count}. Подробности в отчёте JSON.",
+                f"Corner annotation warnings — {count}. See the JSON report for details.",
+            ),
+        )
+    if any(d.get("review") for d in data.get("race_distance", {}).get("datasets", ())):
+        yield (
+            "warning",
+            tr(
+                "Число кругов исходной трассы-донора отличается или неизвестно. Проверьте масштаб износа шин и настройки пит-лейна перед гонкой.",
+                "The donor race length differs or is unknown. Review tyre wear scaling and pit lane settings before racing.",
             ),
         )
     if data["ers_plan"]["generated"]:

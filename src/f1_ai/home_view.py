@@ -536,6 +536,8 @@ class Dashboard:
                 text = (
                     tr("Повторный расчёт", "Second pass") if app.passes > 1 else tr("Расчёт ИИ", "Calculating AI")
                 ) + f"   ·   {done + 1}/{total}   {name}"
+            elif label.startswith("Checking the original pit approach"):
+                text = tr("Сравниваем торможение на въезде в боксы…", "Comparing pit entry braking…")
             elif label.startswith("Rechecking"):
                 text = tr("Проверяем зоны торможения…", "Checking braking zones…")
         else:
@@ -827,5 +829,8 @@ def has_warnings(data):
         data.get("pit_clearance", {}).get("status") != "Passed"
         or not line.get("contact", {}).get("all_supported")
         or not all(line.get("after", {}).get("checks", {}).values())
+        or bool(data.get("corner_coverage", {}).get("warnings"))
+        or bool(data.get("ers_plan", {}).get("generated"))
+        or any(d.get("review") for d in data.get("race_distance", {}).get("datasets", ()))
         or bool(data.get("input_erp_policy", {}).get("unverified_crowd_versions"))
     )
