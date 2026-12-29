@@ -259,7 +259,8 @@ class Surface:
         return (y, c, v, detail) if return_details else (y, c, v)
 
     def wheel_support(
-        self, points, tangent, profiles, *, policy='PAVED', grass_edge=0.15, max_step=0.05, sample_step=0.10
+        self, points, tangent, profiles, *, policy='PAVED', grass_edge=0.15, max_step=0.05, sample_step=0.10,
+        unresolved=None
     ):
         """Sample full authored tyre projections; allow at most one GRS+ patch.
 
@@ -325,6 +326,8 @@ class Surface:
                     inferred_count += ground_detail['inferred_hard_seam_samples']
                     shape = (len(p), len(offsets))
                     y, c, v = y.reshape(shape), c.reshape(shape), v.reshape(shape)
+                    if unresolved is not None:
+                        unresolved[a:b] |= ~v.all(1)
                     hard = v & np.isin(c, pit_codes)
                     grass = v & (c == 'GRS+')
                     accepted = (hard | grass).all(1)
@@ -477,7 +480,8 @@ class Surface:
             low[ix[hit][self._triangle_box(near, lowhalf)]] = True
         return wall, low
 
-    def body(self, points, tangent, *, allow_wing_overhang=False, edge_terrain=None, edge_allowed=None):
+    def body(self, points, tangent, *, allow_wing_overhang=False, edge_terrain=None, edge_allowed=None,
+             failures=None):
         """Native-bounds safety rectangle, floor probes and continuous wall test.
 
         Triangle/box SAT clips source walls to floor+.05..1.20 and the full
@@ -543,6 +547,8 @@ class Surface:
             wall |= extra
             low_wall |= extra_low
         floor &= centre_ok
+        if failures is not None:
+            failures.update(floor=~floor, wall=wall)
         return floor & ~wall, dict(
             floor_bad=int((~floor).sum()), wall_bad=int(wall.sum()), low_wall_bad=int(low_wall.sum()), **edge_stats
         )

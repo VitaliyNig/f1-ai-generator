@@ -3,6 +3,27 @@
 from .home_view import pit_summary
 
 
+def pit_causes(row, tr):
+    """Labels for the same range in the map, the checks and the guided report."""
+    causes = row.get("causes", {})
+    labels = []
+    if causes.get("wall"):
+        labels.append(tr("ограждение", "barrier"))
+    if causes.get("floor"):
+        labels.append(tr("опора под кузовом", "floor support"))
+    if causes.get("unresolved"):
+        labels.append(tr("не найдено покрытие под шиной", "missing tyre surface"))
+    if causes.get("wheel", 0) > causes.get("unresolved", 0):
+        labels.append(tr("опора колёс", "tyre support"))
+    if row.get("physical") and not labels:
+        labels.append(tr("кузов или колёса", "body or tyres"))
+    if row.get("trackspace"):
+        labels.append(tr("габариты за границей трассы", "footprint outside track"))
+    if row.get("pit_centre"):
+        labels.append(tr("центр машины вне пит-лейна", "centre outside pit lane"))
+    return ", ".join(labels)
+
+
 def pit_rows(data, tr):
     pit = data.get("pit_clearance", {})
     correction = data.get("pit_correction", {})
@@ -76,12 +97,7 @@ def pit_rows(data, tr):
                 else:
                     lo, hi = row["segments"]
                     location = tr("Сегменты ", "Segments ") + f"{lo}–{hi}"
-                reasons = [label for key, label in (
-                    ("physical", tr("кузов или колёса", "body or tyres")),
-                    ("trackspace", tr("границы", "track limits")),
-                    ("pit_centre", tr("центр машины", "car centre")),
-                ) if row.get(key)]
-                yield "normal", f"{location}   ·   " + ", ".join(reasons)
+                yield "normal", f"{location}   ·   " + pit_causes(row, tr)
         yield "normal", tr(
             "Откройте «Инструменты» → «Трасса» и нажмите «К замечанию», чтобы приблизить проблемные места. "
             "Проверьте границы, покрытие и ограждения в редакторе. Генератор не переносит стены и боксы.",

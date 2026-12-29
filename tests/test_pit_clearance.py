@@ -140,9 +140,27 @@ class StaticPit(unittest.TestCase):
         result, bad, _ = run_axis(Flat([rail]))
         self.assertGreater(result["body"]["wall_bad"], 0)
         self.assertEqual(result["body"]["wall_bad"], int(bad.sum()))
+        self.assertEqual(sum(r["causes"]["wall"] for r in result["sections"]), int(bad.sum()))
         self.assertGreater(result["axis_faults"]["central"], 0)
         self.assertEqual(result["zero_pose"]["body"]["count"], 0)
         self.assertFalse(result["axis_passed"])
+
+    def test_unresolved_tyre_contact_is_localised_and_distinct_from_a_barrier(self):
+        class Gap(Flat):
+            def _ground_hit_raw(self, points):
+                y, c, v, missing = super()._ground_hit_raw(points)
+                x, _, z = np.asarray(points).reshape(-1, 3).T
+                missing[:] = (abs(x - .81) < .02) & (abs(z - 14.) < .45)
+                v[missing] = False
+                c[missing] = ""
+                return y, c, v, missing
+
+        result, bad, _ = run_axis(Gap())
+        causes = [part["causes"] for part in result["sections"]]
+        self.assertTrue(bad.any())
+        self.assertGreater(sum(c["unresolved"] for c in causes), 0)
+        self.assertEqual(sum(c["unresolved"] for c in causes), result["body"]["wheel_bad"])
+        self.assertEqual(sum(c["wall"] for c in causes), 0)
 
     def test_typed_surface_and_a_bounded_missing_only_seam(self):
         class Ground(Flat):

@@ -92,7 +92,8 @@ def measure(plan, gate_count, safety, progress=None):
     """Report union, isolated zero pose, finite samples and first failure per pose."""
     p, t, seg = plan["points"], plan["tangent"], plan["segment"]
     interior = (seg >= 4) & (seg < gate_count - 5)
-    physical, detail = safety.body(p, t, progress=progress)
+    reasons = {} if "phase" in plan else None
+    physical, detail = safety.body(p, t, progress=progress, failures=reasons)
     if progress:
         progress(0, 0, "Checking TS bands and the zero-offset pose")
     covered = safety.trackspace(p, t)
@@ -127,6 +128,7 @@ def measure(plan, gate_count, safety, progress=None):
             sections.append(dict(segments=[start, stop], count=len(rows),
                                  first_sample=int(rows[0]), last_sample=int(rows[-1]),
                                  physical=int((~physical[rows]).sum()),
+                                 causes={key: int(mask[rows].sum()) for key, mask in reasons.items()},
                                  trackspace=int((~covered[rows]).sum()),
                                  pit_centre=int((~pit[rows]).sum())))
     return summary, failed, stats
@@ -283,7 +285,7 @@ def assess(
             ground_faces=len(surface.ground_triangles),
             volume_bands=len(space.rows),
         ),
-        axis=result,
+        axis={k: v for k, v in result.items() if k != "sections"},
         locations=_locations(package.roots["AISplineData"], package.roots["TrackSpace"],
                              plan, result, maximum, radius_ok),
         junction_comparison=comparison,
@@ -305,7 +307,7 @@ def assess(
                 checks=dict(axis=result["axis_passed"], steering=radius_ok),
                 curvature=dict(checks["curvature"], maximum=maximum,
                                minimum_radius_m=1./maximum["curvature"] if maximum["curvature"] > 0 else None),
-                axis=result, junction_comparison=None,
+                axis={k: v for k, v in result.items() if k != "sections"}, junction_comparison=None,
                 locations=_locations(saved, package.roots["TrackSpace"], plan, result, maximum, radius_ok),
                 timing_s=dict(inputs=ready-start, sampling=time.perf_counter()-ready),
             )

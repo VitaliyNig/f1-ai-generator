@@ -55,8 +55,10 @@ class PitSafety:
                 h[:, 2] = t[:, 0] * np.sin(a) + t[:, 2] * np.cos(a)
                 yield p, h
 
-    def body(self, points, tangent, *, progress=None):
+    def body(self, points, tangent, *, progress=None, failures=None):
         good = np.ones(len(points), bool)
+        if failures is not None:
+            failures.update({k: np.zeros(len(points), bool) for k in ("wall", "floor", "wheel", "unresolved")})
         detail = dict(
             floor_bad=0,
             wall_bad=0,
@@ -72,14 +74,23 @@ class PitSafety:
             ix = np.flatnonzero(good)
             if not len(ix):
                 break
-            physical, checked = self.surface.body(p[ix], t[ix], allow_wing_overhang=True)
+            local = {} if failures is not None else None
+            physical, checked = self.surface.body(p[ix], t[ix], allow_wing_overhang=True, failures=local)
+            if failures is not None:
+                for key, mask in local.items():
+                    failures[key][ix[mask]] = True
             detail['tracking_pose_checks'] += len(ix)
             for key in ('floor_bad', 'wall_bad', 'low_wall_bad'):
                 detail[key] += checked[key]
             good[ix[~physical]] = False
             active = ix[physical]
             if len(active):
-                wheels, report = self.surface.wheel_support(p[active], t[active], self.profiles, policy=self.policy)
+                unresolved = np.zeros(len(active), bool) if failures is not None else None
+                wheels, report = self.surface.wheel_support(
+                    p[active], t[active], self.profiles, policy=self.policy, unresolved=unresolved)
+                if failures is not None:
+                    failures["wheel"][active[~wheels]] = True
+                    failures["unresolved"][active[unresolved]] = True
                 good[active[~wheels]] = False
                 detail['wheel_bad'] += int((~wheels).sum())
                 detail['inferred_hard_seam_samples'] += report['inferred_hard_seam_samples']

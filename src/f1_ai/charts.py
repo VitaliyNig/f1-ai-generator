@@ -4,6 +4,7 @@ from bisect import bisect_left
 import math
 import tkinter as tk
 
+from .driver_report import pit_causes
 from .review import map_data
 from .ui_text import Words
 
@@ -122,6 +123,8 @@ class CircuitMap(Plot):
         label = self.t.choose("Пит-лейн", "Pit lane") + f"  {self.issue_index+1}/{len(self.issues)}"
         if "start_m" in item:
             label += f"  ·  {item['start_m']:.0f}–{item['end_m']:.0f} {self.t('m')}"
+        if reasons := pit_causes(item, self.t.choose):
+            label += "  ·  " + reasons
         if "at_m" in item:
             label += self.t.choose("  ·  Радиус", "  ·  Radius") + f"  {item['at_m']:.0f} {self.t('m')}"
         return label

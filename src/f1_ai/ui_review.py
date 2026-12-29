@@ -3,6 +3,7 @@
 import re
 
 from . import review
+from .driver_report import pit_causes
 
 
 def _pit_checks(pit, t):
@@ -62,7 +63,13 @@ def _specific(data, t):
                 start, end = round(part["start_m"]), round(part["end_m"])
                 x = t.choose(f"Примерно {start}–{end} м от начала пит-лейна",
                              f"About {start}–{end} m from pit entry")
-                yield "Review", t("Pit segment"), x + t.choose(f". Точек — {part['count']}", f". Samples   {part['count']}")
+            else:
+                lo, hi = part["segments"]
+                x = t.choose(f"Сегменты {lo}–{hi}", f"Segments {lo}–{hi}")
+            label = pit_causes(part, t.choose)
+            if label:
+                x += "   ·   " + label
+            yield "Review", t("Pit segment"), x + t.choose(f". Точек — {part['count']}", f". Samples   {part['count']}")
     if aid := data.get("guidance"):
         drl, gear = aid["after"]["main_drl"], aid["after"]["gear"]
         verified = aid["archive_readback"] and aid["layer"]["present"]
