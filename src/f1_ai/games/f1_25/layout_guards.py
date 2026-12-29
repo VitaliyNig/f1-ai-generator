@@ -261,7 +261,7 @@ def validate(package, *, repair=False, pit_kph=60.0):
         # Keep a valid junction byte-for-byte, even if a different junction
         # would give a lower turn angle.
         revised = copy.deepcopy(ais)
-        table = {int(l.get("id")): l for l in revised.find("links")}
+        table = {int(link.get("id")): link for link in revised.find("links")}
         for section, key in (("entry", "from_gate"), ("exit", "to_gate")):
             if links[section]["issues"]:
                 row = edits[section]

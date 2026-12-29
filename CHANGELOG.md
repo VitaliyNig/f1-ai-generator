@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.20 · Pit correction and driver aids
+
+- Fit eligible pit gates before fleet calculations. Verify affected cubics on the saved geometry and report any inherited conflict by location. Keep original controls with `--keep-pit-line`.
+- Generate corner-only DRL intervals and suggested-gear windows from final markers, racing waypoints and dry VP data. Preserve existing pit DRL and unambiguous forced gear settings. Retain the authored hints with `--keep-guidance`.
+- Put missing pit yield intervals inside the native markup list. Recover earlier misplaced preview entries when their schema matches exactly.
+- Add settings, Russian and English tools, chart labels, driver aid overlays and direct navigation from the result to the affected pit sections. F1 25 adapter 0.12.0, core 0.4.0, API 1. This offline preview has no in-game verification.
+
 ## 0.1.0-alpha.19 · Pit approach verification
 
 - Preserve a confirmed pit entry braking zone when the selected main line changes the approach speed. Keep both sets of measured evidence and calculate every published profile on the applied line. F1 25 adapter 0.11.1.

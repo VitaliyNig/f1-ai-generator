@@ -18,7 +18,7 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m f1_ai.gui
 ```
 
-Use [Pit clearance](docs/PIT_CLEARANCE.md) to review physical conflicts on the existing pit line. On the Windows preview, `f1-ai.exe --check-pit` verifies the bundled ray tracer.
+The guided run tries [bounded pit corrections](docs/PIT_CLEARANCE.md) and updates [driver aids](docs/DRIVER_AIDS.md). Choose **Settings** to retain authored controls or hints, or require the full pit check before saving. Use **Pit clearance** to inspect the route without writing a ZIP. On the Windows preview, `f1-ai.exe --check-pit` verifies the bundled ray tracer.
 
 The [measured trajectory review](docs/TRAJECTORY.md) runs the full 3D solver and can check proposed gate changes in memory. An unsafe or unverified candidate never changes a track package.
 

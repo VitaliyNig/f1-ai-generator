@@ -34,7 +34,7 @@ def handling(root, package):
 
 class F125:
     game = "f1_25"
-    version = "0.11.1"
+    version = "0.12.0"
     project_format = "Swofty/1"
 
     def detect(self, directory):

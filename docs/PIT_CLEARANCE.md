@@ -5,6 +5,7 @@ Use **Pit clearance** to inspect body, wheel, steering and track-volume constrai
 ```powershell
 f1-ai pit-audit $track --game $game --out current.json --human
 f1-ai pit-audit $track --game $game --repair-pit --plot-data --out proposal.json --human
+f1-ai pit-audit $track --game $game --fit-pit --plot-data --out fitted.json --human
 f1-ai export $track --game $game --repair-pit --require-pit-clearance --verify-only --out strict.json
 ```
 
@@ -32,6 +33,23 @@ A wheel-grid sample with no raw hit can be inferred only from eight hard hits on
 - A junction proposal includes counts for each changed end on its own sample grid, the original radius test and unchanged samples. The unchanged cubics must have identical positions and tangents. A newly failing junction or loss of steering feasibility blocks export. A lower total on a changed grid cannot establish improved safety.
 - `--tracking-tier street_narrow` uses 0.25 m and 4 degrees, `narrow` uses 0.50 m and 6 degrees, and `standard` uses 1.00 m and 10 degrees. The corresponding half-widths are 0.10, 0.15 and 0.25 m. These are explicit planning assumptions.
 - `--steering VERY_HIGH` checks a conditional steering upgrade only. The default `DONOR` reads the base vehicle. `--shoulder ONE_WHEEL` allows one tyre on grass with a nearby same-deck hard witness. The default `PAVED` requires all four tyres on hard surfaces. These options never change the car or the export policy.
+
+## Automatic fitting
+
+[Calculate and apply all](APPLY.md) attempts a bounded pit correction after the main line has been accepted and before rebuilding AI. To preview that part alone use `pit-audit --fit-pit`. This includes the eligible junction repair and enforces the export policy of `street_narrow`, `DONOR` and `PAVED`. The `--keep-pit-line` option on `apply` disables movement of exclusive pit controls. A necessary entry, exit or missing yield correction remains independent.
+
+The search examines cross sections at failing samples, keeps connected passing bands with a margin and fits a smooth lateral shift. The maximum is 1.5 m, further limited by the authored race and track boundaries. The solver leaves the shared gates, garage geometry, barriers, the collision mesh, TS volumes, the limiter and the separate pit clock untouched. It measures the new height and local cross slope from the road and preserves the authored plan-view positions of the other waypoint channels to within 1 mm.
+
+Each control affects up to four adjacent native cubics. Every affected interval must have a passing continuous steering bound and no failing station in nine poses after binary readback, at least at the input sampling density. The final axis is measured again. Unchanged intervals must keep their exact positions, tangents and fault masks. The two connections must retain their steering feasibility. A failed trial stays out of the copy. A fixed endpoint, no usable cross-section, a discontinuous surface or a tight steering bound can prevent a correction.
+
+| Value of `pit_correction.status` | Interpretation |
+| --- | --- |
+| `AlreadyClear` | Both physical and steering checks passed before fitting. |
+| `Corrected` | Accepted changes and a passing final audit. |
+| `Partial` | Accepted local changes. Other sections still need work. |
+| `Unchanged` | No verified correction. The bounded search does not establish infeasibility. |
+
+Read `pit_correction.baseline` for the post-junction starting point. `proof` records affected gates, segments, measured shifts and the readback evidence. `pit_clearance.locations` gives approximate distances along `pit_1` or segment IDs if that mapping is unavailable. The map uses the original audit sample indices. An unresolved tyre surface means at least one tyre probe could not confirm a usable road height. Inspect the collision deck and its seams. For centre failures inspect pit volume coverage. For wall failures inspect the footprint and barriers. Radius and distance from entry are separate measurements.
 
 ## Export policy
 

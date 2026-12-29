@@ -2,6 +2,8 @@
 
 Open the local Windows preview by starting `f1-ai.exe` without arguments. Keep its accompanying files together. For a Python installation, use `f1-ai-gui`, `f1-ai gui` or `python -m f1_ai.gui` in an environment with Tk. See the [installation and distribution notes](DISTRIBUTION.md) before sharing any build.
 
+Use **RU** or **EN** to change the language. This also selects the language for the next tools window. Only the language code is saved in the user's configuration folder. Raw JSON, game identifiers and file paths keep their original spelling.
+
 ## First run
 
 1. Drop a single Swofty track ZIP onto the window or the Windows executable, or select **Choose ZIP**. Ctrl+O opens a file. Ctrl+V accepts a copied path. You can also use `f1-ai gui track.zip`. Opening a package validates it and displays the map. This does not start a full rebuild.
@@ -11,9 +13,11 @@ Open the local Windows preview by starting `f1-ai.exe` without arguments. Keep i
 
 The [guided command](APPLY.md) uses CasADi/IPOPT and a complete fleet. It automatically permits the bounded connector, marker and controller corrections described there. The result screen distinguishes ZIP verification, model estimates, original track findings and the physical pit clearance verdict. Review warnings before using a copy. [Краткая инструкция на русском](START_RU.md).
 
+Before starting, **Settings** lets you disable pit-line fitting or [driver aid updates](DRIVER_AIDS.md), and optionally require full physical clearance before saving. These options apply to the guided calculation. Review a remaining pit warning with **Show on map**. It centres the first affected section. **Next issue** cycles through the remaining locations and the tightest turn if needed. Read the approximate distance from pit entry and the reason below the map.
+
 ## Advanced tools
 
-Choose **Advanced tools** or press F1 to see the individual operations in English. The verified game and selected package are carried over. After a successful guided rebuild you can also open the resulting map and per-car graphs there. Close the tools window to return to the home screen.
+Choose **Advanced tools** or press F1 to see individual operations in the selected language. The verified game and selected package are carried over. After a successful guided rebuild you can also open the resulting map and per-car graphs there. Close the tools window to return to the home screen.
 
 1. Select **Run benchmark** to check the numerical routines with no game or track. Read the separate physical assessment in **Checks**. A reproducible result can still have an unresolved model discrepancy.
 2. Select **Open track** or press Ctrl+O to inspect a local Swofty ZIP. The inventory and main route are read without launching a game. **Validate** runs the additional layout checks. Missing data can prevent advanced operations.
@@ -34,7 +38,7 @@ Choose **Advanced tools** or press F1 to see the individual operations in Englis
 | Installed references | Select one layout, eight common layouts or the full panel, then review [coverage, paired errors and force-law effects](INSTALLED_REFERENCES.md). The optional partial panel cannot certify surface contact. |
 | Physics lab | Choose a lateral force law and a repeat count. Review the [numerical and physical checks](PHYSICS_LAB.md) independently. |
 | Compare versions | Select two compatible benchmark or physics experiment JSON files. Differences are shown per case. |
-| [Pit clearance](PIT_CLEARANCE.md) | Compare the existing route with a connector proposal. Look for red samples on Track and inspect the physical limits in Checks. |
+| [Pit clearance](PIT_CLEARANCE.md) | Preview connector repair and optional line fitting without writing a package. Look for red samples on Track and inspect the physical limits in Checks. |
 | Package export | The default performs an in-memory dry run. The package source, controller binding and repair switches determine which changes are permitted. Review [the export contract](EXPORT.md) before enabling writes. |
 
 After **Detect game**, the desktop checks the available operations against that installation. Changing the directory clears the stored build. Run detection again after a game update. Each calculation checks the installed data independently.
