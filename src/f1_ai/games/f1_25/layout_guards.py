@@ -178,7 +178,7 @@ def _zones(tm):
         ("pit_1", "pit_lim_on"),
     }
     found = set()
-    for element in tm.iter("MarkupElement"):
+    for element in _markup_list(tm).findall("MarkupElement"):
         name = element.get("SplineName")
         for attribute in element.iter("Attribute"):
             key = name, attribute.get("Type", "").lower()
@@ -191,22 +191,44 @@ def _zones(tm):
     return required - found
 
 
+def _markup_list(tm):
+    groups = tm.findall("MarkupList")
+    if len(groups) != 1:
+        raise ValueError("Pit checks require one TM MarkupList")
+    return groups[0]
+
+
+def _legacy_yield(tm):
+    """Recognise only the exact misplaced marker written by earlier previews."""
+    elements = set(_markup_list(tm))
+    outside = [el for el in tm.iter("MarkupElement") if el not in elements]
+    if not outside:
+        return None
+    if len(outside) == 1 and outside[0] in tm:
+        item = outside[0]
+        if (item.get("Name") == "ai_override_pityield" and item.get("SplineName") == "maintrack"
+                and item.get("Colour") == "1.000, 0.500, 0.000, 1.000"
+                and set(item.attrib) == {"Name", "Start", "End", "SplineName", "Colour"}
+                and [e.tag for e in item.iter()] == ["MarkupElement", "Attributes", "Attribute", "Properties"]
+                and not item[0].attrib and item[0][0].attrib == {"Type": "pit_ai_yield"}
+                and not item[0][0][0].attrib):
+            return item
+    raise ValueError("Unexpected markup outside TM MarkupList")
+
+
 def _add_yield(tm, ts, gate):
+    from .track_axis import KnotAxis
+
     if any(e.get("Name") == "ai_override_pityield" for e in tm.iter("MarkupElement")):
         raise ValueError("Existing pit yield markup has an incompatible type")
-    main = spline(ts, "maintrack")
-    length = float(np.linalg.norm(np.diff(main, axis=0), axis=1).sum())
-    if not np.isfinite(main).all() or not length > 120:
+    main = KnotAxis.read(ts, "maintrack")
+    if main.length <= 120.:
         raise ValueError("Incompatible maintrack for pit yield repair")
-    centre = station(main, gate)
+    centre = main.project([gate])[0][0]
+    start, stop = [main.knot((centre+d) % main.length) for d in (-60., 60.)]
     item = ET.SubElement(
-        tm,
-        "MarkupElement",
-        Name="ai_override_pityield",
-        SplineName="maintrack",
-        Start=f"{(centre - 60.0) % length / length:.6f}",
-        End=f"{(centre + 60.0) % length / length:.6f}",
-        Colour="1.000, 0.500, 0.000, 1.000",
+        _markup_list(tm), "MarkupElement", Name="ai_override_pityield", SplineName="maintrack",
+        Start=format(start, ".12g"), End=format(stop, ".12g"),
     )
     properties = ET.SubElement(ET.SubElement(item, "Attributes"), "Attribute", Type="pit_ai_yield")
     ET.SubElement(properties, "Properties")
@@ -227,7 +249,10 @@ def validate(package, *, repair=False, pit_kph=60.0):
     pit = spline(ts, "pit_1")
     if len(pit) < 2 or pit.shape[1:] != (3,) or not np.isfinite(pit).all():
         raise ValueError("Invalid pit_1 geometry")
+    misplaced = _legacy_yield(tm)
     missing = _zones(tm)
+    if misplaced is not None and (not repair or ("maintrack", "pit_ai_yield") not in missing):
+        raise ValueError("Misplaced pit yield outside MarkupList. Check for duplicates or use --repair-pit")
     changes = []
     opts = dict(ts_root=ts, tm_root=tm, pit_speed_limit_kph=pit_kph)
     links = connectors.inspect_connectors(ais, **opts)
@@ -253,8 +278,11 @@ def validate(package, *, repair=False, pit_kph=60.0):
     data = connectors._route_data(ais)
     if missing == {("maintrack", "pit_ai_yield")} and repair:
         tm = copy.deepcopy(tm)
+        if misplaced is not None:
+            tm.remove(_legacy_yield(tm))
         _add_yield(tm, ts, data["P3"][data["entry_gate"]])
-        changes.append(dict(resource="TM", zone="pit_ai_yield", half_width_m=60.0))
+        changes.append(dict(resource="TM", zone="pit_ai_yield", half_width_m=60.0,
+                            relocated=misplaced is not None))
         missing = _zones(tm)
     if missing:
         detail = ", ".join(sorted(f"{key} on {route}" for route, key in missing))

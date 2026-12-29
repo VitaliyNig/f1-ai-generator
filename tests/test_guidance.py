@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from f1_ai.games.f1_25 import bxml, guidance, guidance_plan as plan, vp_times
+from f1_ai.games.f1_25 import bxml, guidance, guidance_plan as plan, layout_guards as layout, vp_times
 from test_native import ellipse
 
 
@@ -40,6 +40,31 @@ def course():
 
 
 class GuidanceTests(unittest.TestCase):
+    def test_yield_repair_is_nested_and_keeps_60_m_across_the_start_line(self):
+        pkg, _ = course()
+        tm, ts = pkg.roots["TM"], pkg.roots["TrackSpace"]
+        axis = plan.KnotAxis.read(ts, "maintrack")
+        layout._add_yield(tm, ts, axis.points[0])
+        parts = bxml.checked_fragments(tm, pkg.records["example"]["data"])
+        saved = guidance.parse_bxml(parts[0])
+        self.assertEqual(parts[1], bxml.tsmd(saved))
+        self.assertIsNone(layout._legacy_yield(saved))
+        self.assertNotIn(("maintrack", "pit_ai_yield"), layout._zones(saved))
+        item = saved.find("MarkupList/MarkupElement[@Name='ai_override_pityield']")
+        self.assertEqual(set(item.attrib), {"Start", "End", "Name", "SplineName"})
+        self.assertAlmostEqual(axis.distance(float(item.get("Start"))), axis.length-60.)
+        self.assertAlmostEqual(axis.distance(float(item.get("End"))), 60.)
+        saved.find("MarkupList").remove(item)
+        saved.append(item)
+        self.assertIn(("maintrack", "pit_ai_yield"), layout._zones(saved))
+        with self.assertRaisesRegex(ValueError, "outside"):
+            layout._legacy_yield(saved)
+        item.set("Colour", "1.000, 0.500, 0.000, 1.000")
+        self.assertIs(layout._legacy_yield(saved), item)
+        item[0][0][0].set("custom", "1")
+        with self.assertRaisesRegex(ValueError, "outside"):
+            layout._legacy_yield(saved)
+
     def test_roundtrip_preserves_author_fields_and_is_byte_stable(self):
         pkg, profiles = course()
         old = ET.tostring(pkg.roots["TM"])

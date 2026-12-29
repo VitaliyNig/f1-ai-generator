@@ -174,8 +174,10 @@ def sections(app):
                 yield (
                     "normal",
                     tr(
-                        "Добавлена зона уступки для пит-лейна (pit_ai_yield).",
-                        "Added the pit yield zone (pit_ai_yield).",
+                        "Восстановлена зона уступки у въезда на пит-лейн." if raw.get("relocated") else
+                        "Добавлена зона уступки у въезда на пит-лейн.",
+                        "Restored the pit entry yield zone." if raw.get("relocated") else
+                        "Added the pit entry yield zone.",
                     ),
                 )
             elif raw.get("junction"):

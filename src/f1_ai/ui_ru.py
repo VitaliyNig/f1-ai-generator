@@ -1,6 +1,13 @@
 """Russian display strings. Internal action IDs and serialized reports stay language-neutral."""
 
 RU = {
+    "Pit checks require one TM MarkupList": "Для проверки пит-лейна нужен один список разметки трассы в TM.",
+    "Unexpected markup outside TM MarkupList": "В TM есть разметка вне общего списка. Проверьте её в редакторе трассы.",
+    "Misplaced pit yield outside MarkupList. Check for duplicates or use --repair-pit": "Зона уступки у въезда на пит-лейн записана вне списка. Проверьте дубликаты или включите исправление въезда.",
+    "Existing pit yield markup has an incompatible type": "У зоны уступки указан неподдерживаемый тип. Проверьте разметку въезда на пит-лейн.",
+    "Incompatible maintrack for pit yield repair": "Недостаточно длины для зоны уступки на основной трассе.",
+    "Mixed or extended driving markup needs --keep-guidance": "В разметке подсказок есть дополнительные параметры. Отключите пересчёт подсказок, чтобы сохранить их.",
+    "Cannot uniquely bind a forced gear to a new turn. Use --keep-guidance": "Не удалось определить поворот для заданной передачи. Отключите пересчёт подсказок, чтобы сохранить разметку.",
     "OCP and full AI": "Траектория и ИИ",
     "Calculate and apply all": "Рассчитать и применить всё",
     "Write a new ZIP using verified native gates.": "Сохранить новый ZIP с проверенной траекторией.",
