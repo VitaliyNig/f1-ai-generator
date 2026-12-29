@@ -39,7 +39,7 @@ def _surface(raw):
         remaining -= len(tri)
         faces.append(tri)
         codes.append(np.asarray(table)[keys])
-    return Surface.from_triangles(np.concatenate(faces), np.concatenate(codes))
+    return Surface.from_triangles(np.concatenate(faces), np.concatenate(codes), pit=True)
 
 
 def _resource(package, kind):
@@ -316,6 +316,7 @@ def assess(
             shoulder=policy,
             step_m=STEP_M,
             body_reserve_m=CLEARANCE,
+            pavement="pit-pavement/1",
             poses=9,
             embreex=engine,
         ),
@@ -338,8 +339,10 @@ def assess(
         surface=dict(
             wall_faces=len(surface.wall_triangles),
             ground_faces=len(surface.ground_triangles),
+            connected_paving_faces=int(surface.pit_paved.sum()),
             volume_bands=len(space.rows),
         ),
+        centred_paving_samples=stats["connected_paving_samples"],
         diagnosis=_diagnosis(result, maximum["curvature"], peak, target),
         axis={k: v for k, v in result.items() if k not in ("sections", "breakdown", "on_line_causes")},
         locations=_locations(package.roots["AISplineData"], package.roots["TrackSpace"],
@@ -363,6 +366,7 @@ def assess(
                 checks=dict(axis=result["axis_passed"], steering=radius_ok),
                 curvature=dict(checks["curvature"], maximum=maximum,
                                minimum_radius_m=1./maximum["curvature"] if maximum["curvature"] > 0 else None),
+                centred_paving_samples=stats["connected_paving_samples"],
                 diagnosis=_diagnosis(result, maximum["curvature"], peak, target),
                 axis={k: v for k, v in result.items() if k not in ("sections", "breakdown", "on_line_causes")}, junction_comparison=None,
                 locations=_locations(saved, package.roots["TrackSpace"], plan, result, maximum, radius_ok),

@@ -128,11 +128,22 @@ def _paved_body_side(terrain, allowed, points, body, support, ok, centre_y, cent
     return int(accept.sum())
 
 
+def _pavement_hits(mask, local, half, floor, plane, valid, paved, advance):
+    """Filter only a proven continuation of the local floor under this box."""
+    from .pit_pavement import raised_hits
+    selected = mask & valid & paved
+    if selected.any():
+        coeff = plane[selected].copy()
+        coeff[:, 2] += coeff[:, 1] * advance
+        mask[selected] = raised_hits(local[selected], half[selected], floor[selected], coeff,
+                                     FLOOR_SEAM_TOLERANCE, Surface._triangle_box)
+
+
 class Surface:
     """Geometry-only queries shared by static pit and racing-line checks."""
 
     @classmethod
-    def from_triangles(cls, triangles, codes):
+    def from_triangles(cls, triangles, codes, *, pit=False):
         tri = np.asarray(triangles, float)
         codes = np.asarray(codes)
         if tri.shape != (len(codes), 3, 3) or codes.ndim != 1 or not np.isfinite(tri).all():
@@ -146,6 +157,9 @@ class Surface:
         obj.ground_codes = codes[ny > 0.5]
         if not len(obj.ground_codes):
             raise ValueError('No upward TRN support faces')
+        if pit:
+            from .pit_pavement import connected_pavement
+            obj.pit_paved = connected_pavement(obj.ground_triangles, obj.ground_codes, PIT_HARD_ROAD_CODES)
         return obj
 
     def _hard_codes(self, *, pit=False):
@@ -191,11 +205,11 @@ class Surface:
             missing = missing[~good]
         return y, ok
 
-    def _ground_hit_raw(self, points):
-        from embreex import rtcore_scene
-        from embreex.mesh_construction import TriangleMesh
-
+    def _ground_hit_raw(self, points, *, pavement=None):
         if not hasattr(self, '_ground_scene'):
+            from embreex import rtcore_scene
+            from embreex.mesh_construction import TriangleMesh
+
             triangles = np.asarray(self.ground_triangles, np.float32)
             if triangles.shape != (len(self.ground_codes), 3, 3):
                 raise ValueError('Invalid native ground identity')
@@ -223,9 +237,11 @@ class Surface:
             ys[ix] = y[hit]
             codes[ix] = np.asarray(self.ground_codes)[r['primID'][hit]]
             valid[ix] = True
+            if pavement is not None:
+                pavement[ix] = self.pit_paved[r['primID'][hit]]
         return ys, codes, valid, missing
 
-    def ground_hit(self, points, *, return_details=False, infer_seams=True, hard_codes=None):
+    def ground_hit(self, points, *, return_details=False, infer_seams=True, hard_codes=None, pavement=None):
         """Highest hit; infer only a missing microscopic surrounded-hard seam.
 
         Existing material/height hits are never replaced. All eight raw hits on
@@ -233,7 +249,11 @@ class Surface:
         inference is not a measured contact patch or proof of continuous paving.
         """
         p = np.asarray(points, float).reshape(-1, 3)
-        y, c, v, missing = self._ground_hit_raw(p)
+        if pavement is None:
+            y, c, v, missing = self._ground_hit_raw(p)
+        else:
+            pavement.fill(False)
+            y, c, v, missing = self._ground_hit_raw(p, pavement=pavement)
         inferred = np.zeros(len(p), bool)
         ix = np.flatnonzero(missing) if infer_seams else np.empty(0, int)
         if len(ix):
@@ -301,6 +321,8 @@ class Surface:
         grass_used = bad_material.copy()
         sample_count = 0
         inferred_count = 0
+        paved_count = 0
+        check_paving = hasattr(self, "pit_paved")
         for wheels in unique.values():
             for a in range(0, len(points), 512):
                 b = min(a + 512, len(points))
@@ -322,13 +344,19 @@ class Surface:
                     positions = (
                         p[:, None] + r[:, None] * offsets[None, :, 0, None] + f[:, None] * offsets[None, :, 1, None]
                     )
-                    y, c, v, ground_detail = self.ground_hit(positions, return_details=True, hard_codes=pit_codes)
-                    inferred_count += ground_detail['inferred_hard_seam_samples']
                     shape = (len(p), len(offsets))
+                    paving = np.empty(len(p) * len(offsets), bool) if check_paving else None
+                    y, c, v, ground_detail = self.ground_hit(
+                        positions, return_details=True, hard_codes=pit_codes, pavement=paving
+                    )
+                    inferred_count += ground_detail['inferred_hard_seam_samples']
                     y, c, v = y.reshape(shape), c.reshape(shape), v.reshape(shape)
                     if unresolved is not None:
                         unresolved[a:b] |= ~v.all(1)
                     hard = v & np.isin(c, pit_codes)
+                    if paving is not None:
+                        hard |= v & paving.reshape(shape)
+                        paved_count += int(paving.sum())
                     if centre_not_paved is not None:
                         # Both grid dimensions are odd. This is the authored
                         # wheel centre, with the same seam policy as every ray.
@@ -399,6 +427,7 @@ class Surface:
             grass_edge_m=grass_edge,
             max_step_m=max_step,
             ground_samples=sample_count,
+            connected_paving_samples=paved_count,
             inferred_hard_seam_samples=inferred_count,
             inferred_count_scope='Evaluated wheel-grid samples, including repeats across poses/wheels/unique geometry profiles; not unique physical locations.',
             scope='Finite full-tyre-projection grid at authored nominal wheel positions; bounded missing-only seam inference, not measured contact patches.',
@@ -420,7 +449,7 @@ class Surface:
         radius = np.abs(axes) @ half if np.ndim(half) == 1 else np.einsum('nac,nc->na', np.abs(axes), half)
         return ((projected.min(1) <= radius + 1e-7) & (projected.max(1) >= -radius - 1e-7)).all(1)
 
-    def _body_walls(self, points, right, tangent, floor_y, floor_top, *, core_hits=None):
+    def _body_walls(self, points, right, tangent, floor_y, floor_top, *, core_hits=None, road=None):
         # Size-binned BVHs avoid testing each body against the complete track.
         # Triangles are indexed by their XZ enclosing circle, never just centroid.
         if not hasattr(self, '_body_wall_index'):
@@ -469,6 +498,7 @@ class Surface:
             )
             # Cheap box-axis broadphase before the full triangle/box SAT.
             keep = ((local.min(1) <= half) & (local.max(1) >= -half)).all(1)
+            ti = ti[keep]
             local = local[keep]
             ix = ix[keep]
             half = half[keep]
@@ -476,6 +506,11 @@ class Surface:
             if not len(ix):
                 continue
             hit = self._triangle_box(local, half)
+            if road is not None and hit.any():
+                plane, valid = road
+                floor = floor_y[ix] + 0.625 + span / 2
+                advance = (front - rear) / 2
+                _pavement_hits(hit, local, half, floor, plane[ix], valid[ix], self.pit_paved[ti], advance)
             wall[ix[hit]] = True
             if core_hits is not None and hit.any():
                 # Same centre, height and faces. The horizontal reserve is
@@ -483,7 +518,12 @@ class Surface:
                 inner = half[hit].copy()
                 inner[:, 0] = BODY_HALF_WIDTH
                 inner[:, 2] = (FRONT_LENGTH + REAR_LENGTH) / 2
-                core_hits[ix[hit][self._triangle_box(local[hit], inner)]] = True
+                core = self._triangle_box(local[hit], inner)
+                if road is not None:
+                    rows = ix[hit]
+                    _pavement_hits(core, local[hit], inner, floor[hit], plane[rows], valid[rows],
+                                   self.pit_paved[ti[hit]], advance)
+                core_hits[ix[hit][core]] = True
             near = local[hit].copy()
             near[:, :, 1] += 0.425
             lowhalf = half[hit].copy()
@@ -553,8 +593,16 @@ class Surface:
                 extra = Surface.__new__(Surface)
                 mask = ~np.isin(self.ground_codes, (*self._hard_codes(pit=True), 'GRS+'))
                 extra.wall_triangles = np.asarray(self.ground_triangles)[mask]
+                if hasattr(self, "pit_paved"):
+                    extra.pit_paved = self.pit_paved[mask]
                 self._pit_raised_obstacles = extra
-            extra, extra_low = self._pit_raised_obstacles._body_walls(points, right, tangent, low, high, core_hits=core_hits)
+            road = None
+            if hasattr(self, "pit_paved"):
+                from .pit_pavement import road_planes
+                road = road_planes(probes, support, centre_y, floor & centre_ok, FLOOR_SEAM_TOLERANCE)
+            extra, extra_low = self._pit_raised_obstacles._body_walls(
+                points, right, tangent, low, high, core_hits=core_hits, road=road
+            )
             wall |= extra
             low_wall |= extra_low
         floor &= centre_ok
