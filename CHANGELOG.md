@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.25 · Pit section explanations
+
+- Show the centred causes separately when a clearance margin triggers the first obstacle check. Keep overlapping counts visible and distinguish projected tyre support from body clearance.
+
 ## 0.1.0-alpha.24 · Pit clearance findings
 
 - Separate on-line findings, clearance reserve and drift or yaw. Report the model steering minimum and planning margin separately.

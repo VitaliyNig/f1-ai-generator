@@ -16,7 +16,7 @@ def pit_projection(pit, tr):
     n = pit.get("diagnosis", {}).get("on_line_causes", {}).get("projection_only", 0)
     if not n:
         return ""
-    return tr(f"В {n} точках на линии замечание только к полной проекции шин. Под центрами всех колёс "
+    return tr(f"Точек с замечанием только к полной проекции шин — {n}. Под центрами всех колёс "
               "найдено твёрдое покрытие. Проверьте края, стыки и перепады высот.",
               f"At {n} on-line samples only the full tyre projection raised a concern. "
               "All wheel centres had hard support. Check edges, seams and height changes.")
@@ -105,8 +105,30 @@ def pit_location(row, tr):
     return tr(f"Сегмент {a}", f"Segment {a}") if a == b else tr(f"Сегменты {a}–{b}", f"Segments {a}–{b}")
 
 
+def _centred_causes(row, tr):
+    """The first strict failure may hide a different finding under a centred wheel."""
+    line = row["on_line_causes"]
+    split = row["breakdown"]
+    labels = [tr(f"на линии — {split['on_line']}", f"on line {split['on_line']}")]
+    for key, ru, en in (("wall", "пересечение габаритов с препятствием", "body box overlaps obstacle"),
+                        ("floor", "опора под кузовом", "floor support"),
+                        ("wheel", "проекция шин", "tyre projection"),
+                        ("trackspace", "габариты за границей трассы", "footprint outside track"),
+                        ("pit_centre", "центр вне пит-лейна", "centre outside pit lane")):
+        if n := line.get(key):
+            labels.append(f"{tr(ru, en)} ×{n}")
+    extra = split["reserve_only"] + split["tracking_only"]
+    if extra:
+        labels.append(tr(f"только запас или отклонение — {extra}", f"margin or offset only {extra}"))
+    if row.get("causes", {}).get("wall") and not line.get("wall"):
+        labels.append(tr("у препятствия не хватает только запаса", "obstacle only within the safety margin"))
+    return ", ".join(labels)
+
+
 def pit_causes(row, tr):
     """Labels for the same range in the map, the checks and the guided report."""
+    if row.get("on_line_causes") and row["breakdown"]["on_line"]:
+        return _centred_causes(row, tr)
     causes = row.get("causes", {})
     labels = []
     split = row.get("breakdown", {})
@@ -205,8 +227,8 @@ def pit_rows(data, tr):
                             f"The tightest point is about {station:.0f} m from the start of the pit lane.")
     if pit["status"] == "Rejected":
         body = axis["body"]
-        yield "muted", tr("Причины во всех проверенных положениях, включая запас и отклонения.",
-                          "Findings across all tested poses, including the reserve and offsets.")
+        yield "muted", tr("Во всех положениях, с запасом. Для кузова и шин указана первая причина в каждой точке.",
+                          "All poses with the reserve. Body and tyre counts use the first failing check per sample.")
         counts = [
             (body.get("wall_bad"), tr("До стены или ограждения не хватает места", "Wall or barrier clearance")),
             (body.get("floor_bad"), tr("Недостаточная опора под машиной", "Insufficient floor support")),

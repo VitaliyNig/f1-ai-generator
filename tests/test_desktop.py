@@ -197,6 +197,21 @@ class Desktop(unittest.TestCase):
         self.assertEqual(chart.markers, (4.0,))
         self.assertEqual(chart.bands, ((0.0, 5.0),))
 
+    def test_centred_tyre_cause_survives_an_earlier_obstacle_margin_failure(self):
+        from f1_ai.driver_report import pit_causes
+        from f1_ai.ui_text import Words
+
+        row = dict(causes=dict(wall=6, wheel=0), on_line_causes=dict(wall=0, wheel=2, pit_centre=1),
+                   breakdown=dict(on_line=3, reserve_only=2, tracking_only=1))
+        en = pit_causes(row, Words().choose)
+        self.assertIn("tyre projection ×2", en)
+        self.assertIn("centre outside pit lane ×1", en)
+        self.assertIn("only within the safety margin", en)
+        self.assertNotIn("body box overlaps", en)
+        self.assertIn("проекция шин ×2", pit_causes(row, Words("ru").choose))
+        row["on_line_causes"]["wall"] = 1
+        self.assertIn("body box overlaps obstacle ×1", pit_causes(row, Words().choose))
+
     def test_map_counts_keep_steering_independent_and_localize_distances(self):
         from f1_ai.driver_report import map_summary, pit_location
         from f1_ai.ui_text import Words

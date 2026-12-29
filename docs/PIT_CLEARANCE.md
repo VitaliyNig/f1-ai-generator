@@ -38,6 +38,8 @@ Read `pit_clearance.diagnosis` (schema `pit-findings/1`) before acting on the st
 | `reserve_only` | Centred car flagged only with the 0.30 m clearance reserve. | Check the available space. This alone does not establish a collision. |
 | `tracking_only` | Centred checks pass including the reserve. Only a lateral offset or a heading change flags the sample. | Review room for tracking error near walls and seams. |
 
+The strict body test can stop at an obstacle in the clearance reserve before reaching a wheel test. Read `on_line_causes` in the diagnosis and each section for the separate centred checks. For example, an obstacle may affect the reserve while a tyre projection accounts for the centred finding in the same section. Correct the indicated cause and repeat the check before adjusting barriers.
+
 The tyre calculation still bounds the complete projection over steering and toe. `on_line_causes.projection_only` counts stations where only this tyre check raised a centred finding and every authored wheel centre had a hard-surface witness. These stations are included in `on_line`. A hard centre alone cannot prove full contact. Other cause counters may overlap.
 
 Steering is checked separately. `model` means the radius falls below the vehicle-model minimum. `reserve` means it meets that minimum but misses the planning target. `clear` means it meets both. Steering does not add to the number of flagged stations.
