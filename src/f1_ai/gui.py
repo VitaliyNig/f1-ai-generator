@@ -816,7 +816,10 @@ class Window:
                 fg=ACCENT if known else ORANGE,
             )
         name = data.get("operation", getattr(self, "active_op", "inspect"))
-        section = desktop.ACTIONS[name].title
+        guided = name == "apply"
+        if guided:
+            name = "export"
+        section = desktop.GUIDED.title if guided else desktop.ACTIONS[name].title
         if data.get("track"):
             section += "   /   " + data["track"][:18]
         self.result_label.configure(text=section)
@@ -830,7 +833,7 @@ class Window:
         has_map = self.track.model is not None
         self.tabs.tab(self.pages["Track"], state="normal" if has_map else "disabled")
         self.map_message.configure(
-            text="Candidate for review only"
+            text="Verified ZIP  /  Applied route" if guided else "Candidate for review only"
             if data.get("candidate_m")
             else "Markers outside the main route have no main distance."
         )
@@ -977,9 +980,11 @@ class Window:
             self.notify("SAVE FAILED", exc, RED)
 
 
-def main():
+def main(package=None):
+    from .quick_start import Home
+
     root = tk.Tk()
-    Window(root)
+    Home(root, package=package)
     root.mainloop()
 
 

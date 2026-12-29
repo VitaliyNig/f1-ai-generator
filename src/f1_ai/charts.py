@@ -67,6 +67,7 @@ class CircuitMap(Plot):
     def set(self, data):
         p, q, pit, brakes = map_data(data)
         self.model = (p, q, pit, brakes) if p else None
+        self.applied = bool(data.get("trajectory", {}).get("applied"))
         self.pit_faults = data.get("plot", {}).get("pit_faults", ())
         self.fit()
 
@@ -142,10 +143,11 @@ class CircuitMap(Plot):
         keys = [(BLUE if candidate else ACCENT, "Input" if candidate else "Main")]
         if candidate:
             _line(self, [xy(p) for p in [*candidate, candidate[0]]], fill=ACCENT, width=2, joinstyle="round")
-            keys.append((ACCENT, "Candidate"))
+            keys.append((ACCENT, "Applied" if self.applied else "Candidate"))
         if pit:
-            _line(self, [xy(p) for p in pit], fill=BLUE, width=3, joinstyle="round")
-            keys.append((BLUE, "Pit"))
+            pit_color = "#c59ff6" if candidate else BLUE
+            _line(self, [xy(p) for p in pit], fill=pit_color, width=3, joinstyle="round")
+            keys.append((pit_color, "Pit"))
             if self.pit_faults:
                 # Draw each contiguous run separately. Joining two distant
                 # faults would mark a valid section between them.

@@ -4,6 +4,17 @@ Open the local Windows preview by starting `f1-ai.exe` without arguments. Keep i
 
 ## First run
 
+1. Drop a single Swofty track ZIP onto the window or the Windows executable, or select **Choose ZIP**. Ctrl+O opens a file. Ctrl+V accepts a copied path. You can also use `f1-ai gui track.zip`. Opening a package validates it and displays the map. This does not start a full rebuild.
+2. Check **Game**. A single compatible F1 25 installation is selected automatically. For multiple results choose one from the menu. If none are available, browse to the folder containing `F1_25.exe` or retry discovery. No file is started. Only Steam 1.27 with the required data is supported. Use **RU** or **EN** to switch the home screen and report language.
+3. Review **New ZIP**. The first unused `_AI.zip` name is suggested. **Change** lets you choose a new file elsewhere. Select **Calculate and apply all** or press Ctrl+Enter. Allow several minutes. Escape or **Cancel** requests a stop at the next safe point. The final publication step is protected from interruption.
+4. Use **Show ZIP in folder** to locate the copy and **View report** to review changes and warnings. Ctrl+S writes the private JSON. The new ZIP is kept separate from the input. It is never installed. If a check blocks the operation, open **Details** for the reason. Use **Start over** for a different track.
+
+The [guided command](APPLY.md) uses CasADi/IPOPT and a complete fleet. It automatically permits the bounded connector, marker and controller corrections described there. The result screen distinguishes ZIP verification, model estimates, original track findings and the physical pit clearance verdict. Review warnings before using a copy. [Краткая инструкция на русском](START_RU.md).
+
+## Advanced tools
+
+Choose **Advanced tools** or press F1 to see the individual operations in English. The verified game and selected package are carried over. After a successful guided rebuild you can also open the resulting map and per-car graphs there. Close the tools window to return to the home screen.
+
 1. Select **Run benchmark** to check the numerical routines with no game or track. Read the separate physical assessment in **Checks**. A reproducible result can still have an unresolved model discrepancy.
 2. Select **Open track** or press Ctrl+O to inspect a local Swofty ZIP. The inventory and main route are read without launching a game. **Validate** runs the additional layout checks. Missing data can prevent advanced operations.
 3. Choose the supported adapter at the top and use **Detect game** to select the installation directory. The header shows the verified version and capability count. The check list gives the capabilities and detected classes. An unknown installation cannot supply the physical model.
@@ -38,4 +49,4 @@ The full roster, team and class filters apply to fragment generation and strateg
 - **Details** shows a bounded summary. **Save JSON** or Ctrl+S writes the complete local result, which may contain private track data. **Diagnostic ZIP** creates a compact archive for manual review. There is no automatic upload.
 - When a different operation is selected, the existing result stays visible until the next calculation completes. Its header identifies the original operation and track. Cancelling leaves the last completed result available.
 
-To obtain native fragments enable **Save native fragments** and name a new directory. For a standalone package select **Write a new ZIP** and choose a new file outside the installation. All repair options start disabled. A large dry run can require several GiB of available memory. Verification of a new ZIP does not certify race behavior. Keep the original and all locally sourced data private.
+To obtain native fragments enable **Save native fragments** and name a new directory. For a standalone package select **Write a new ZIP** and choose a new file outside the installation. In this advanced operation all repair options start disabled. A large dry run can require several GiB of available memory. Verification of a new ZIP does not certify race behavior. Keep the original and all locally sourced data private.

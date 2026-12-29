@@ -1,17 +1,19 @@
 # F1 AI Generator
 
-Compute three-dimensional speed profiles on an existing Swofty racing line, inspect game resources, and test vehicle models against repeatable scenarios. The offline preview writes per-team brake settings, VP clocks and strategy tables to a new folder or a separate verified track ZIP. It leaves the source package and game installation untouched.
+Optimize a racing line, calculate three-dimensional speed profiles and rebuild the AI for a compatible Swofty track. The offline preview writes per-team brake settings, VP clocks and strategy tables to a new folder or a separate verified track ZIP. It leaves the source package and game installation untouched.
 
 ## Quick start on Windows
 
 For an existing local Windows preview, verify the checksums in [Distribution](docs/DISTRIBUTION.md) and open `f1-ai.exe`. The [desktop guide](docs/DESKTOP.md) covers the offline workflow, plot controls and safe export. No Python installation is needed for this folder.
+
+Drop a track ZIP into the window. Check the detected game and output location, then press **Calculate and apply all**. The [guided workflow](docs/APPLY.md) requires the full local solver and verifies a new ZIP. The same action is available as `f1-ai.exe apply track.zip`. [Инструкция на русском](docs/START_RU.md).
 
 To run from source, use 64-bit Python 3.14 with Tk and a local checkout. In PowerShell, from the repository root, run
 
 ```powershell
 py -3.14 -m venv .venv
 $python = ".\.venv\Scripts\python.exe"
-& $python -m pip install .
+& $python -m pip install ".[ocp,pit]"
 & $python -m f1_ai benchmark --human
 & $python -m f1_ai.gui
 ```
@@ -46,6 +48,7 @@ Use new output filenames. Keep full reports local. For a support request use `--
 | --- | --- |
 | F1 25 Steam 1.27, executable SHA-256 `46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389` | ERP v3, BXML and VP input, F1 2025, F1 2026 and F2 2025 handling, QSS, pit and qualifying ERS analysis, native fragment generation, measured TRN, granular fuel, tyres and ERS |
 | Other executable or missing handling assets | Package inspection only. Vehicle analysis fails closed |
+| [Apply racing line and AI](docs/APPLY.md) | Experimental for complete single-layout packages with verified game assets and CasADi/IPOPT |
 | [Offline export](docs/EXPORT.md) | Experimental for supported full-roster packages with an existing line and measured surface |
 | [Physics lab](docs/PHYSICS_LAB.md) | 21 synthetic controls with separate numerical and physical evidence, model selection and comparison |
 | [Installed references](docs/INSTALLED_REFERENCES.md) | Compare native and generated clocks, brakes and strategy for up to 28 local layouts. No game launch or output package |

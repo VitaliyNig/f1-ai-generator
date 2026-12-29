@@ -1,11 +1,82 @@
 """Verify the bundled Tk runtime and the packaged GUI-to-CLI round trip."""
 
 import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
 import time
 import tkinter as tk
 
 from f1_ai import __version__, desktop
 from f1_ai.gui import Window
+
+
+def check_home(parent):
+    """Exercise both languages and the new UI states with invented data only."""
+    from f1_ai.quick_start import Home
+
+    screen = tk.Toplevel(parent)
+    screen.attributes("-alpha", 0.0)
+    app = Home(screen, scan=False)
+    try:
+        if sys.platform == "win32" and not app.drops:
+            raise RuntimeError("The desktop cannot receive ZIP drops")
+        screen.geometry("900x600")
+        screen.update()
+        app.lang = "ru"
+        app.draw()
+        button = app.view.buttons["start"]
+        if (
+            button.cget("text")
+            != "\u0420\u0430\u0441\u0441\u0447\u0438\u0442\u0430\u0442\u044c \u0438 \u043f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c \u0432\u0441\u0451"
+            or button.cget("state") != "disabled"
+        ):
+            raise RuntimeError("The empty home screen is not guarded")
+        app.view.buttons["language"].invoke()
+        if button.cget("text") != "Calculate and apply all":
+            raise RuntimeError("The language switch did not update the action")
+        with tempfile.TemporaryDirectory() as folder:
+            temp = Path(folder)
+            match = SimpleNamespace(compatible=True, root=temp / "test-game", build=SimpleNamespace(version="test"))
+            app._detected(0, (match, match), None)
+            app.package = temp / "track.zip"
+            app.package.write_bytes(b"synthetic")
+            route = dict(points_m=[[0, 0, 0], [60, 0, 0], [120, 1, 100], [5, 2, 80]])
+            preview = dict(track="test", status="Passed", package_sha256="b" * 64, plot=route, length_m=340.0)
+            app._finish("validate", desktop.Result(0, preview))
+            if app.ready or app.game:
+                raise RuntimeError("The home screen chose between ambiguous installations")
+            app._detected(0, (match,), None)
+            if not app.ready or app.output.name != "track_AI.zip":
+                raise RuntimeError("Cannot start the guided calculation")
+            app._finish("apply", desktop.Result(130, {"status": "Cancelled"}))
+            if app.saved or app.output.exists() or not app.ready:
+                raise RuntimeError("Cancellation changed output or prevented a retry")
+            app._finish("apply", desktop.Result(2, dict(status="Failed", error_type="ChangedSource")))
+            if app.ready or app.issue[0] != "changed":
+                raise RuntimeError("A stale input was kept active")
+            app._finish("validate", desktop.Result(0, preview))
+            result = dict(
+                status="Passed",
+                trajectory=dict(applied=True, laps=dict(delta_s=-0.01), gate_validation=dict(gates_shifted=3)),
+                plot=route,
+                vehicles={},
+                export=dict(source_unchanged=True, size_bytes=4),
+            )
+            app._finish("apply", desktop.Result(0, result))
+            if app.saved:
+                raise RuntimeError("A missing result was displayed as saved")
+            app.output.write_bytes(b"test")
+            app._finish("apply", desktop.Result(0, result))
+            if not app.saved or app.ready:
+                raise RuntimeError("The home screen did not show the checked copy")
+            app.view.buttons["new"].invoke()
+            if app.ready or app.package is not None or not app.game or app.report:
+                raise RuntimeError("Start over did not keep just the installation")
+        return {"drop": app.drops, "languages": 2}
+    finally:
+        app.close()
 
 
 def check():
@@ -14,6 +85,7 @@ def check():
     errors = []
     root.report_callback_exception = lambda kind, value, trace: errors.append(str(value))
     try:
+        home = check_home(root)
         app = Window(root)
         for action in desktop.ACTIONS.values():
             app.mode.set(action.title)
@@ -44,6 +116,7 @@ def check():
                 dict(
                     tk=root.tk.call("info", "patchlevel"),
                     actions=len(desktop.ACTIONS),
+                    home=home,
                     cases=len(data["cases"]),
                     revision=data.get("revision"),
                     status="Passed",

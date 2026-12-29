@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.18 · Calculate and apply all
+
+- Discover compatible Steam installations automatically. Open a Swofty archive by choosing it or dropping it on the new home screen. English and Russian are available for this workflow.
+- Optimize the measured trajectory and apply only checked native gate changes. Rebuild the full AI in the same transaction, verify a separate ZIP and retain the original. The corresponding command is `f1-ai apply track.zip`.
+- Report actual gate changes, new main VP sampling, inherited whole-lap findings, the separate pit clearance verdict and warnings. Review the result with per-car charts. The previous diagnostics and existing-line export remain available under Advanced tools.
+- F1 25 adapter 0.11.0, core 0.4.0, API 1. This experimental workflow needs a full local CasADi/IPOPT installation. No in-game testing or certification.
+
 ## 0.1.0-alpha.17 · Pit limiter compatibility
 
 - Restore connector calculations for older layouts with only a named pit limiter. If the marker is missing the braking margin stays unknown.

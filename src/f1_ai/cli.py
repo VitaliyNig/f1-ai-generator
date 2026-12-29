@@ -271,7 +271,7 @@ def parser(parser_class=argparse.ArgumentParser):
             command.add_argument("--plot-data", action="store_true", help="Include local route and VP plot data")
         return command
 
-    commands.add_parser("gui", help="Open the desktop workspace")
+    commands.add_parser("gui", help="Open the desktop workspace").add_argument("package", nargs="?", type=Path)
     add("games")
     add("models")
     add("benchmark")
@@ -533,7 +533,7 @@ def main(argv=None):
     if args.command == "gui":
         from .gui import main as gui_main
 
-        gui_main()
+        gui_main(args.package)
         return 0
     log = JobLog(stream=sys.stderr if args.progress else None, signal=args.cancel_file)
     meta = dict(

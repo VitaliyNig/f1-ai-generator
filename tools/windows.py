@@ -44,7 +44,8 @@ if __name__ == "__main__":
             )
         )
         raise SystemExit(0)
-    if len(sys.argv) == 1 or sys.argv[1:] == ["gui"]:
+    dropped = len(sys.argv) == 2 and sys.argv[1].lower().endswith((".zip", ".swoftyaddon"))
+    if len(sys.argv) == 1 or sys.argv[1] == "gui" and len(sys.argv) <= 3 or dropped:
         # A double-click has a private console, a terminal invocation does not.
         if sys.platform == "win32" and getattr(sys, "frozen", False):
             import ctypes
@@ -57,6 +58,8 @@ if __name__ == "__main__":
                 if window:
                     ctypes.windll.user32.ShowWindow(ctypes.c_void_p(window), 0)
         from f1_ai.gui import main
+
+        raise SystemExit(main(sys.argv[-1] if dropped or len(sys.argv) == 3 else None))
     else:
         from f1_ai.cli import main
     raise SystemExit(main())
