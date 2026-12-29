@@ -212,6 +212,23 @@ class StaticPit(unittest.TestCase):
         writer.assert_not_called()
         self.assertNotIn("export", result)
 
+    def test_keeping_authored_gates_retains_diagnostic_map_with_native_sampling(self):
+        job = SimpleNamespace(report={"warnings": []}, settings={}, plot_data=True, sources={},
+                              package=SimpleNamespace(inventory={"TS": 1}))
+
+        def inspect(*args, plot, fit, **kwargs):
+            self.assertFalse(fit)
+            plot.update(pit_faults=[1], pit_points_m=[[0., 0., 0.], [0., 0., .2]])
+            return dict(status="Rejected", checks={"steering": True},
+                        axis=dict(samples=2, axis_faults=dict(count=1, central=0),
+                                  body=dict(wall_bad=1, wheel_bad=0), trackspace_bad=0, pit_centre_bad=0))
+
+        with patch("importlib.util.find_spec", return_value=True), patch.object(audit, "assess", inspect):
+            self.assertTrue(audit.check_export(job, None, required=False, fit=False))
+        self.assertNotIn("pit_correction", job.report)
+        self.assertEqual(job.report["pit_plot"]["pit_faults"], [1])
+        self.assertEqual(job.report["pit_plot"]["pit_points_m"][1][2], .2)
+
     def test_new_junction_deficit_blocks_even_an_advisory_export(self):
         job = SimpleNamespace(
             report={"warnings": []},

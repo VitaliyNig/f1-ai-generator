@@ -269,8 +269,8 @@ def export(
                 report["pit_correction"].update(applied=destination is not None, archive_readback=True)
             if driver_guidance:
                 report["guidance"].update(applied=destination is not None, archive_readback=True)
-            if "pit_plot" in report:
-                report["plot"].update(report.pop("pit_plot"))
+        if "pit_plot" in report:
+            report["plot"].update(report.pop("pit_plot"))
         report["warnings"].append(
             "Existing embedded native modules are preserved as inert bytes. Review before installing."
         )

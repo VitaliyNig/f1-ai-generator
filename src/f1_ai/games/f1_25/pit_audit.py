@@ -354,8 +354,6 @@ def check_export(job, game, *, required, progress=None, fit=False):
             job.report["timing_s"]["pit_fit"] = repair["elapsed_s"]
             if repair["accepted"]:
                 tie_to_job(job, repair)
-            if plot is not None:
-                job.report["pit_plot"] = plot
     job.report["pit_clearance"] = checks
     job.settings["require_pit_clearance"] = required
     job.settings["pit_check"] = checks.get("settings", checks["status"])
@@ -370,6 +368,8 @@ def check_export(job, game, *, required, progress=None, fit=False):
     elif required and checks["status"] != "Passed":
         reason = "Package blocked by --require-pit-clearance. No archive was created."
     else:
+        if plot:
+            job.report["pit_plot"] = plot
         return True
     job.report.update(status="Rejected", export_supported=False, export_blocked=reason)
     job.report["warnings"].insert(0, reason)
@@ -416,7 +416,7 @@ def audit(
         status=checks["status"],
         warnings=warnings,
         pit_clearance=checks,
-        settings=dict(checks["settings"], repair_pit=repair_pit),
+        settings=dict(checks["settings"], repair_pit=repair_pit or fit_pit),
         timing_s=dict(total=time.perf_counter() - started),
     )
     report["cache_key"] = build.cache_key(
