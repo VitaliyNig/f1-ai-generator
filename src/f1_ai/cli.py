@@ -140,6 +140,7 @@ def execute(args, *, progress=None):
             args.package,
             args.game,
             repair_pit=args.repair_pit,
+            fit_pit=args.fit_pit,
             tier=args.tracking_tier,
             steering=args.steering,
             policy=args.shoulder,
@@ -164,6 +165,7 @@ def execute(args, *, progress=None):
             args.game,
             args.destination,
             expected_source=args.source_sha256,
+            keep_pit_line=args.keep_pit_line,
             require_pit_clearance=args.require_pit_clearance,
             plot_data=args.plot_data,
             progress=progress,
@@ -336,6 +338,7 @@ def parser(parser_class=argparse.ArgumentParser):
     pit = add("pit-audit")
     pit.add_argument("package", type=Path)
     pit.add_argument("--game", type=Path, required=True)
+    pit.add_argument("--fit-pit", action="store_true", help="Preview the guided pit fit and verify all affected cubics")
     pit.add_argument("--repair-pit", action="store_true", help="Check the connector and yield proposal in memory")
     pit.add_argument("--steering", choices=("DONOR", "VERY_HIGH"), default="DONOR")
     pit.add_argument("--shoulder", choices=("PAVED", "ONE_WHEEL"), default="PAVED")
@@ -344,6 +347,7 @@ def parser(parser_class=argparse.ArgumentParser):
     guided.add_argument("package", type=Path, help="Track package for a full OCP and AI rebuild")
     guided.add_argument("--game", type=Path, help="Local installation. Omit for automatic Steam detection")
     guided.add_argument("--source-sha256", help="Require this exact SHA-256 from the validated package")
+    guided.add_argument("--keep-pit-line", action="store_true", help="Keep pit controls and only repair mandatory links")
     guided.add_argument("--require-pit-clearance", action="store_true", help="Require absolute pit clearance")
     output = guided.add_mutually_exclusive_group()
     output.add_argument("--destination", type=Path, help="New ZIP filename. Defaults to an unused _AI.zip sibling")

@@ -82,7 +82,7 @@ def resolve(game, name):
 
 
 def _apply_all(path, game, destination, *, progress=None, plot_data=False, require_pit_clearance=False,
-               expected_source=None):
+               expected_source=None, keep_pit_line=False):
     """The guided action always requires an accepted trajectory and the complete measured fleet."""
     from ...swofty_export import export
 
@@ -91,6 +91,7 @@ def _apply_all(path, game, destination, *, progress=None, plot_data=False, requi
         game,
         destination,
         optimize_line=True,
+        fit_pit=not keep_pit_line,
         expected_source=expected_source,
         repair_pit=True,
         repair_zones=True,

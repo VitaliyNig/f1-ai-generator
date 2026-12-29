@@ -120,7 +120,43 @@ def measure(plan, gate_count, safety, progress=None):
         axis_faults=_mask(failed, seg, interior),
         zero_pose=dict(body=_mask(~bodies, seg, interior), wheel=_mask(~tyres, seg, interior)),
     )
+    if "phase" in plan:
+        sections = summary["sections"] = []
+        for start, stop in summary["axis_faults"]["groups"]:
+            rows = np.flatnonzero(failed & (seg >= start) & (seg <= stop))
+            sections.append(dict(segments=[start, stop], count=len(rows),
+                                 first_sample=int(rows[0]), last_sample=int(rows[-1]),
+                                 physical=int((~physical[rows]).sum()),
+                                 trackspace=int((~covered[rows]).sum()),
+                                 pit_centre=int((~pit[rows]).sum())))
     return summary, failed, stats
+
+
+def _locations(root, ts, plan, axis, maximum, radius_ok):
+    """Approximate signage in metres on pit_1. It never substitutes for the full check."""
+    from .pit_stations import mapping
+
+    rows = axis.get("sections", [])
+    where = dict(sections=rows, coordinate="gate_phase")
+    if not radius_ok:
+        where["tightest"] = dict(segment=maximum["segment"], parameter=maximum["parameter"])
+    if not rows and radius_ok:
+        return where
+    try:
+        stations = mapping(root, ts)["stations_m"]
+    except ValueError:
+        return where
+
+    def distance(u):
+        return float(np.interp(u, np.arange(len(stations)), stations))
+
+    where["coordinate"] = "approximate_pit_1_m"
+    where["length_m"] = stations[-1]
+    where["sections"] = [dict(row, start_m=distance(plan["phase"][row["first_sample"]]),
+                              end_m=distance(plan["phase"][row["last_sample"]])) for row in rows]
+    if not radius_ok:
+        where["tightest"]["at_m"] = distance(maximum["segment"] + maximum["parameter"])
+    return where
 
 
 def _compare(raw, ids, plan, failures, safety, target, progress):
@@ -172,9 +208,10 @@ def _compare(raw, ids, plan, failures, safety, target, progress):
 
 
 def assess(
-    package, game, *, steering="DONOR", tier="street_narrow", policy="PAVED", sources=None, progress=None, plot=None
+    package, game, *, steering="DONOR", tier="street_narrow", policy="PAVED", sources=None, progress=None, plot=None,
+    fit=False, cap=60.0
 ):
-    """Read-only physical checks. Track limits and space are never widened."""
+    """Physical checks. A requested fit updates only the working copy after admission."""
     start = time.perf_counter()
     engine = backend()
     if progress:
@@ -245,10 +282,33 @@ def assess(
             volume_bands=len(space.rows),
         ),
         axis=result,
+        locations=_locations(package.roots["AISplineData"], package.roots["TrackSpace"],
+                             plan, result, maximum, radius_ok),
         junction_comparison=comparison,
         timing_s=dict(inputs=ready - start, sampling=time.perf_counter() - ready),
         scope="Sampled static PIT axis and authored tyre projections. Vehicle model positions, continuous contact, traffic and game behavior are unverified.",
     )
+    if fit:
+        from .pit_fit import propose
+
+        repair, outcome = propose(package, plan, faults, safety, target, checks, cap=cap, progress=progress)
+        # The comparison concerns junction relinking before any independent gate fitting.
+        checks = dict(checks, correction=repair)
+        if outcome is not None:
+            saved, _, plan, faults, maximum, result, stats = outcome
+            package.roots["AISplineData"] = saved
+            radius_ok = maximum["curvature"] <= 1./target
+            checks.update(
+                status="Passed" if result["axis_passed"] and radius_ok else "Rejected",
+                checks=dict(axis=result["axis_passed"], steering=radius_ok),
+                curvature=dict(checks["curvature"], maximum=maximum,
+                               minimum_radius_m=1./maximum["curvature"] if maximum["curvature"] > 0 else None),
+                axis=result, junction_comparison=None,
+                locations=_locations(saved, package.roots["TrackSpace"], plan, result, maximum, radius_ok),
+                timing_s=dict(inputs=ready-start, sampling=time.perf_counter()-ready),
+            )
+            if plot is not None:
+                plot.update(pit_points_m=plan["points"].tolist(), pit_faults=np.flatnonzero(faults).tolist())
     if progress:
         progress(9, 9, "PIT clearance checked")
     return checks
@@ -266,7 +326,7 @@ def message(checks):
     )
 
 
-def check_export(job, game, *, required, progress=None):
+def check_export(job, game, *, required, progress=None, fit=False):
     """Record a separate physical verdict before a ZIP is opened for writing."""
     from importlib.util import find_spec
 
@@ -279,13 +339,25 @@ def check_export(job, game, *, required, progress=None):
     if reason:
         checks = dict(schema="pit-corridor/1", status="Inconclusive", reason=reason)
     else:
-        checks = assess(job.package, game, sources=job.sources, progress=progress, plot=plot)
+        checks = assess(job.package, game, sources=job.sources, progress=progress, plot=plot, fit=fit,
+                        cap=job.report["layout"]["pit_speed_check_kph"] if fit else 60.)
+        if fit:
+            from .pit_fit import tie_to_job
+
+            repair = checks.pop("correction")
+            job.report["pit_correction"] = repair
+            job.settings["pit_fit"] = repair["schema"]
+            job.report["timing_s"]["pit_fit"] = repair["elapsed_s"]
+            if repair["accepted"]:
+                tie_to_job(job, repair)
+            if plot is not None:
+                job.report["pit_plot"] = plot
     job.report["pit_clearance"] = checks
     job.settings["require_pit_clearance"] = required
     job.settings["pit_check"] = checks.get("settings", checks["status"])
     if checks["status"] != "Passed":
         job.report["warnings"].insert(0, message(checks))
-    comparison = checks.get("junction_comparison")
+    comparison = job.report.get("pit_correction", {}).get("baseline", checks).get("junction_comparison")
     if comparison and (
         (comparison["original_steering_passed"] and not checks["checks"]["steering"])
         or any(row["original_bad"] == 0 and row["candidate_bad"] for row in comparison["junctions"])
@@ -308,6 +380,7 @@ def audit(
     game,
     *,
     repair_pit=False,
+    fit_pit=False,
     tier="street_narrow",
     steering="DONOR",
     policy="PAVED",
@@ -320,9 +393,12 @@ def audit(
     backend()
     build.require("pit_clearance")
     package = inspect(path, include=lambda rid, kind, track: kind in ("TRN~", "VPTimes", "TS"), operations=True)
-    layout = layout_guards.validate(package, repair=True) if repair_pit else None
+    if fit_pit and (steering != "DONOR" or tier != "street_narrow" or policy != "PAVED"):
+        raise ValueError("Pit fitting requires the standard export policy: street_narrow, DONOR, PAVED")
+    layout = layout_guards.validate(package, repair=True) if (repair_pit or fit_pit) else None
     plot = route_view(package.roots["AISplineData"]) if plot_data else None
-    checks = assess(package, game, steering=steering, tier=tier, policy=policy, progress=progress, plot=plot)
+    checks = assess(package, game, steering=steering, tier=tier, policy=policy, progress=progress,
+                    plot=plot, fit=fit_pit)
     warnings = [checks["scope"]]
     if checks["status"] != "Passed":
         warnings.insert(0, message(checks))
@@ -342,6 +418,15 @@ def audit(
     report["cache_key"] = build.cache_key(
         dict(package=package.input_sha256, **checks["witnesses"]), report["settings"]
     )
+    if fit_pit:
+        report["pit_correction"] = checks.pop("correction")
+        report["settings"]["fit_pit"] = True
+        report["cache_key"] = build.cache_key(dict(package=package.input_sha256, **checks["witnesses"]), report["settings"])
+        if report["pit_correction"]["accepted"]:
+            updated = layout_guards.validate(package)
+            updated["changes"] = layout["changes"] + [dict(resource="AISplineData", operation="pit_fit",
+                                                        gates=len(report["pit_correction"]["proof"]["gates"]))]
+            layout = updated
     if layout:
         report["layout"] = layout
     if plot is not None:

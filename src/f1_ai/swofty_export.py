@@ -142,11 +142,14 @@ def export(
     repair_zones=False,
     require_pit_clearance=False,
     optimize_line=False,
+    fit_pit=False,
     expected_source=None,
     progress=None,
     plot_data=False,
 ):
     """Compute and verify a new package. Pass None for a bounded, in-memory verification only."""
+    if fit_pit and not optimize_line:
+        raise ValueError("Pit fitting requires the complete guided calculation")
     path = Path(path)
     if destination is None:
         if path.stat().st_size > _Preview.limit:
@@ -188,7 +191,7 @@ def export(
         )
     from .games.f1_25.pit_audit import check_export
 
-    if not check_export(job, game, required=require_pit_clearance, progress=progress):
+    if not check_export(job, game, required=require_pit_clearance, progress=progress, fit=fit_pit):
         return job.report
     if progress:
         progress(0, 0, "Checking the source archive and controller matrix")
@@ -255,6 +258,10 @@ def export(
         report.update(export=details, status="Passed")
         if optimize_line:
             report["trajectory"].update(applied=destination is not None, archive_readback=True)
+            if report.get("pit_correction", {}).get("accepted"):
+                report["pit_correction"].update(applied=destination is not None, archive_readback=True)
+            if "pit_plot" in report:
+                report["plot"].update(report.pop("pit_plot"))
         report["warnings"].append(
             "Existing embedded native modules are preserved as inert bytes. Review before installing."
         )

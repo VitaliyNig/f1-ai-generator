@@ -23,9 +23,9 @@ from . import (
 from .line_guard import _guard_shifted_gate_planes
 
 
-def _derivatives(line):
-    """Three quadratic Bernstein controls per 3D BuildGraph derivative, including the seam."""
-    c = native_ai_curve.coefficients(np.vstack([line[-1:], line, line[:2]]))
+def _derivatives(line, *, closed=True):
+    """Three quadratic Bernstein controls per 3D BuildGraph derivative."""
+    c = native_ai_curve.coefficients(np.vstack([line[-1:], line, line[:2]]) if closed else line)
     d0 = 0.5 * c[:, 1]
     return np.stack((d0, d0 + 0.5 * c[:, 2], d0 + c[:, 2] + 1.5 * c[:, 3]), axis=1)
 
@@ -37,7 +37,7 @@ def _bisect(derivatives):
     return np.concatenate([np.stack((a, left, mid), axis=1), np.stack((mid, right, c), axis=1)])
 
 
-def forward_bound(before, after):
+def forward_bound(before, after, *, closed=True):
     """Conservative local progress along the input, in 3D and on the ground plane.
 
     At equal native phase, derivatives lie in the convex hull of each interval's
@@ -46,7 +46,7 @@ def forward_bound(before, after):
     """
     if np.shape(before) != np.shape(after):
         raise ValueError("Mismatched native trajectory shapes")
-    a, b = _derivatives(before), _derivatives(after)
+    a, b = _derivatives(before, closed=closed), _derivatives(after, closed=closed)
     bound = math.inf
     for depth in range(9):
         ratio = np.full(len(a), math.inf)
