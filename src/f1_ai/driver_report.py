@@ -1,6 +1,42 @@
 """Short bilingual summaries of measured pit and driver-aid reports."""
 
 
+def pit_breakdown(pit, tr):
+    """Explain disjoint sample counts and keep the steering test separate."""
+    detail = pit.get("diagnosis")
+    if not detail:
+        return ""
+    n, m, d = (detail[k] for k in ("on_line", "reserve_only", "tracking_only"))
+    cm = round(100 * pit["settings"]["body_reserve_m"])
+    return tr(f"На линии — {n}. Только с запасом {cm} см — {m}. Только при отклонении — {d}.",
+              f"On line   {n}    ·    {cm} cm reserve only   {m}    ·    Drift or yaw only   {d}")
+
+
+def pit_projection(pit, tr):
+    n = pit.get("diagnosis", {}).get("on_line_causes", {}).get("projection_only", 0)
+    if not n:
+        return ""
+    return tr(f"В {n} точках на линии замечание только к полной проекции шин. Под центрами всех колёс "
+              "найдено твёрдое покрытие. Проверьте края, стыки и перепады высот.",
+              f"At {n} on-line samples only the full tyre projection raised a concern. "
+              "All wheel centres had hard support. Check edges, seams and height changes.")
+
+
+def pit_radius(pit, tr):
+    steering = pit.get("diagnosis", {}).get("steering")
+    if steering not in ("model", "reserve"):
+        return ""
+    radius = pit["curvature"]
+    values = [f"{radius[k]:.2f}" for k in ("minimum_radius_m", "authored_radius_m", "required_radius_m")]
+    a, b, c = values
+    en = f"Turn radius {a} m. Model minimum {b} m, planning target {c} m."
+    a, b, c = (v.replace(".", ",") for v in values)
+    ru = f"Радиус {a} м. Минимум по модели {b} м, с запасом {c} м."
+    if steering == "reserve":
+        return tr(ru + " Не хватает только запаса.", en + " Only the margin is missing.")
+    return tr(ru + " Ниже минимума модели.", en + " Below the model minimum.")
+
+
 def pit_summary(data, tr):
     pit = data.get("pit_clearance", {})
     info = data.get("pit_correction", {})
@@ -14,6 +50,13 @@ def pit_summary(data, tr):
     if pit.get("status") != "Rejected":
         return tr("Недостаточно данных для проверки", "Insufficient clearance data")
     count = pit["axis"]["axis_faults"]["count"]
+    d = pit.get("diagnosis", {})
+    if d.get("priority") == "margin":
+        return tr("Замечания только к запасу", "Planning margins only")
+    if d.get("priority") == "review":
+        if d["steering"] == "model":
+            return tr("Проверьте радиус поворота", "Check the turn radius")
+        return tr(f"Пит-лейн. Точек на проверку — {d['on_line']}", f"Pit line samples to review   {d['on_line']}")
     if info.get("accepted"):
         old = info["baseline"]["axis"]["axis_faults"]["count"]
         if old > count:
@@ -29,8 +72,12 @@ def map_summary(data, words):
     tr = words.choose
     pit = data.get("pit_clearance", {})
     correction = data.get("pit_correction", {})
+    d = pit.get("diagnosis", {})
     count = pit.get("axis", {}).get("axis_faults", {}).get("count")
     prior = correction.get("baseline", {}).get("axis", {}).get("axis_faults", {}).get("count")
+    if d:
+        count = d["on_line"]
+        prior = correction.get("baseline", {}).get("diagnosis", {}).get("on_line")
     samples = "—" if count is None else str(count)
     if prior is not None and prior != count:
         samples = f"{prior} → {count}"
@@ -39,7 +86,8 @@ def map_summary(data, words):
     value = words.number(f"{radius:.2f}") + words.choose(" м", " m") if radius is not None else "—"
     aid = data.get("guidance", {}).get("after", {})
     return (
-        (tr("Проблемные точки", "Failing pit samples"), samples, checks.get("axis")),
+        (tr("На линии", "On-line findings") if d else tr("Проблемные точки", "Failing pit samples"),
+         samples, count == 0 if d else checks.get("axis")),
         (tr("Мин. радиус", "Min. pit radius"), value, checks.get("steering")),
         (tr("Участки DRL", "DRL sections"), str(aid.get("main_drl", "—")), None),
         (tr("Подсказки передач", "Gear prompts"), str(aid.get("gear", "—")), None),
@@ -61,15 +109,30 @@ def pit_causes(row, tr):
     """Labels for the same range in the map, the checks and the guided report."""
     causes = row.get("causes", {})
     labels = []
+    split = row.get("breakdown", {})
+    if split:
+        if split["on_line"]:
+            n = split["on_line"]
+            labels.append(tr(f"на линии — {n}", f"on line {n}"))
+            if split["reserve_only"] or split["tracking_only"]:
+                extra = split["reserve_only"] + split["tracking_only"]
+                labels.append(tr(f"только запас — {extra}", f"margin only {extra}"))
+        elif split["reserve_only"]:
+            if split["tracking_only"]:
+                labels.append(tr("только с запасом или отклонением", "margin or offset only"))
+            else:
+                labels.append(tr("только с запасом", "clearance margin only"))
+        else:
+            labels.append(tr("только при отклонении", "drift or yaw only"))
     if causes.get("wall"):
         labels.append(tr("мало места у ограждения", "insufficient barrier clearance"))
     if causes.get("floor"):
         labels.append(tr("нет опоры под днищем", "insufficient floor support"))
     if causes.get("unresolved"):
-        labels.append(tr("не найдено покрытие под шиной", "missing tyre surface"))
+        labels.append(tr("не подтверждено покрытие под шиной", "tyre surface unconfirmed"))
     if causes.get("wheel", 0) > causes.get("unresolved", 0):
         labels.append(tr("недостаточная опора колёс", "insufficient tyre support"))
-    if row.get("physical") and not labels:
+    if row.get("physical") and not any(causes.values()):
         labels.append(tr("кузов или колёса", "body or tyres"))
     if row.get("trackspace"):
         labels.append(tr("габариты за границей трассы", "footprint outside track"))
@@ -102,6 +165,15 @@ def pit_rows(data, tr):
     else:
         yield tag, tr(f"Точек с замечаниями    {now}. Подбор линии выключен.",
                       f"Failing samples    {now}. Pit fitting is off.")
+    if pit.get("diagnosis"):
+        yield "normal", pit_breakdown(pit, tr)
+        if projection := pit_projection(pit, tr):
+            yield "normal", projection
+        yield "muted", tr(
+            "На линии проверяются габариты без добавочного запаса, полные проекции шин и объёмы трассы. "
+            "Дополнительные проверки учитывают запас и возможные отклонения машины.",
+            "The on-line check uses the unpadded body, full tyre projections and track volumes. "
+            "Additional checks allow for a safety margin and vehicle movement.")
     if correction.get("accepted"):
         proof = correction["proof"]
         count = len(proof["gates"])
@@ -118,7 +190,9 @@ def pit_rows(data, tr):
     required = f"{radius['required_radius_m']:.2f}"
     actual = radius.get("minimum_radius_m")
     previous = before.get("curvature", {}).get("minimum_radius_m")
-    if actual is not None:
+    if note := pit_radius(pit, tr):
+        yield "warning", note
+    elif actual is not None:
         value = f"{actual:.2f}"
         if previous is not None and f"{previous:.2f}" != value:
             value = f"{previous:.2f} → {value}"
@@ -131,6 +205,8 @@ def pit_rows(data, tr):
                             f"The tightest point is about {station:.0f} m from the start of the pit lane.")
     if pit["status"] == "Rejected":
         body = axis["body"]
+        yield "muted", tr("Причины во всех проверенных положениях, включая запас и отклонения.",
+                          "Findings across all tested poses, including the reserve and offsets.")
         counts = [
             (body.get("wall_bad"), tr("До стены или ограждения не хватает места", "Wall or barrier clearance")),
             (body.get("floor_bad"), tr("Недостаточная опора под машиной", "Insufficient floor support")),

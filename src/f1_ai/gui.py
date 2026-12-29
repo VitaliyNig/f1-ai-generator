@@ -34,7 +34,7 @@ from .history import History
 from .ui_text import Words
 from .ui_review import translated_rows
 from .result_panel import ResultPanel
-from .driver_report import map_summary
+from .driver_report import map_summary, pit_summary
 
 RESULT_TITLE = "Calculation result"
 
@@ -1006,15 +1006,12 @@ class Window:
         elif name == "export" and data.get("export_blocked"):
             self.notify("BLOCKED", data["export_blocked"], RED)
         elif name == "pit-audit" and result.code == 3:
-            self.notify("REJECTED", "Review pit checks and red marks on Track. No files were changed.", ORANGE)
+            self.notify("REVIEW", pit_summary(data, self.t.choose), ORANGE)
         elif (name == "export" and data.get("export")
               and data.get("pit_clearance", {}).get("status") in ("Rejected", "Inconclusive")):
             title = "Archive checked in memory" if data["export"]["verification_only"] else "New archive verified"
             self.notify(
-                "REVIEW", self.t.choose(
-                    self.t(title) + ". " + ("Остались замечания к пит-лейну." if
-                    data["pit_clearance"]["status"] == "Rejected" else "Пит-лейн не проверен."),
-                    title + ". Pit clearance " + data["pit_clearance"]["status"].lower() + "."), ORANGE
+                "REVIEW", self.t(title) + ". " + pit_summary(data, self.t.choose), ORANGE
             )
         elif result.code == 3:
             self.notify("REJECTED", "One or more line checks failed. The original route remains in place.", ORANGE)

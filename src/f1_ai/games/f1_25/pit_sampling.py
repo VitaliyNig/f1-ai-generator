@@ -109,12 +109,12 @@ class PitSafety:
         return good
 
 
-def footprint(points, tangent):
+def footprint(points, tangent, *, reserve=True):
     tangent = np.asarray(tangent, float).copy()
     tangent[:, 1] = 0
     tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-12)
     right = np.cross(tangent, [0, 1, 0])
-    offset = body_offsets()
+    offset = body_offsets(reserve)
     return points[:, None] + right[:, None] * offset[None, :, 0, None] + tangent[:, None] * offset[None, :, 1, None]
 
 

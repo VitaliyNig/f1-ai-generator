@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .charts import ACCENT, BLUE, BOLD, BORDER, FIELD, MUTED, ORANGE, PANEL, SMALL, TITLE
-from .driver_report import pit_causes, pit_location, pit_summary
+from .driver_report import pit_breakdown, pit_causes, pit_location, pit_summary
 
 
 class ResultPanel:
@@ -80,6 +80,8 @@ class ResultPanel:
         pit = data["pit_clearance"]
         good = pit.get("status") == "Passed"
         self.label(pit_summary(data, self.tr), ACCENT if good else ORANGE, bold=True)
+        if not good and pit.get("diagnosis"):
+            self.label(pit_breakdown(pit, self.tr))
         repair = data.get("pit_correction", {})
         if repair.get("accepted"):
             count = len(repair["proof"]["gates"])
@@ -94,6 +96,8 @@ class ResultPanel:
             if "actual" in item:
                 radius = self.app.t.number(f"{item['actual']:.2f}")
                 text += self.tr(f"   ·   Радиус {radius} м", f"   ·   Radius {radius} m")
+                if item.get("margin"):
+                    text += self.tr("   ·   только запас", "   ·   margin only")
             else:
                 count = item["count"]
                 text += self.tr(f"   ·   Точек — {count}", f"   ·   Samples   {count}")
@@ -101,9 +105,9 @@ class ResultPanel:
                     text += "\n" + causes[0].upper() + causes[1:]
             self.row(text, self.app.focus_pit)
         if not good:
-            self.label(self.tr("Красным отмечены места, где возможны проблемы с габаритами, опорой или радиусом. "
+            self.label(self.tr("Красный — замечание на линии. Оранжевый — только запас или отклонение. "
                                "Это оценка по модели. Столкновения в игре не проверялись.",
-                               "Red marks show possible clearance or support issues. "
+                               "Red marks on-line findings. Amber marks clearance margins or drift only. "
                                "These are model estimates. In-game collisions have not been tested."))
 
     def _prompts(self):

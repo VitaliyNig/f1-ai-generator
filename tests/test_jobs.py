@@ -81,6 +81,30 @@ class Jobs(unittest.TestCase):
         self.assertNotIn("\n[INFO] done", target.read_text(encoding="utf-8"))
         self.assertIn("Invalid row", target.read_text(encoding="utf-8"))
 
+    def test_static_review_and_margin_notes_are_distinct_from_a_blocked_export(self):
+        info = dict(on_line=0, reserve_only=2, tracking_only=3, steering="reserve", priority="margin")
+        pit = dict(status="Rejected", diagnosis=info, settings=dict(body_reserve_m=.3),
+                   curvature=dict(minimum_radius_m=11., authored_radius_m=10., required_radius_m=12.))
+        notice = "PIT clearance review. Test"
+        reason = "Package blocked by --require-pit-clearance. No archive was created."
+        base = dict(status="Rejected", pit_clearance=pit, warnings=[notice, "Sampled static PIT axis test"])
+        audit = run_log.attach(dict(base, operation="pit-audit"))
+        self.assertEqual(audit["status"], "Rejected")
+        log = audit["run_log"]
+        self.assertEqual(log["counts"], dict(info=2, warning=0, critical=0))
+        self.assertEqual(log["issues"][0]["code"], "PIT_MARGIN")
+        for ru, phrase in [(False, "Only the margin"), (True, "только запаса")]:
+            self.assertIn(phrase, " ".join(line for _, line in run_log.lines(audit, ru=ru)))
+        blocked = run_log.attach(dict(base, operation="apply", export_blocked=reason))
+        self.assertEqual(blocked["run_log"]["issues"][0]["code"], "PIT_BLOCKED")
+        self.assertEqual(blocked["run_log"]["counts"]["critical"], 1)
+        info.update(on_line=1, priority="review")
+        review = run_log.attach(dict(base, operation="pit-audit"))
+        self.assertEqual(review["run_log"]["counts"], dict(info=1, warning=1, critical=0))
+        self.assertEqual(review["run_log"]["issues"][0]["code"], "PIT_CLEARANCE")
+        error = run_log.attach(dict(base, status="Failed", operation="pit-audit", error="Invalid geometry"))
+        self.assertEqual(error["run_log"]["counts"]["critical"], 1)
+
     def test_strict_clearance_stops_at_same_position_as_the_warning(self):
         section = dict(start_m=0, end_m=17, causes={"wheel": 1})
         problem = "PIT clearance Rejected. Test segment"

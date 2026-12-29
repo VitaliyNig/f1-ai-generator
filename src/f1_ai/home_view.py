@@ -637,10 +637,12 @@ class Dashboard:
                 line = [pos((p[0], p[2])) for p in pit]
                 self._line(line, BLUE, 2.4)
                 drawn = set()
-                for index in self.home.report["plot"].get("pit_faults", ()):
+                plot = self.home.report["plot"]
+                primary = set(plot.get("pit_on_line", ()))
+                for index in sorted(plot.get("pit_faults", ()), key=lambda i: i not in primary):
                     x, y = line[index]
                     if (round(x), round(y)) not in drawn:
-                        self._dot(x, y, 2.3, GOLD)
+                        self._dot(x, y, 2.3, RED if index in primary else GOLD)
                         drawn.add((round(x), round(y)))
 
     def _side(self):
@@ -679,7 +681,7 @@ class Dashboard:
                 else tr("Исходная траектория", "Original racing line")
             )
             if app.saved and route.get("pit_faults"):
-                text = tr("Жёлтым отмечены замечания к пит-лейну", "Pit lane issues are marked in amber")
+                text = tr("Красный — на линии, жёлтый — запас", "Red for on-line checks, amber for margins")
             self._text(828, 331, text, 13, MUTED, False, "center")
         else:
             self._text(628, 136, tr("Траектория", "Racing line"), 17, SOFT, True)
@@ -791,13 +793,16 @@ class Dashboard:
             self._text(x, 317, value, 24, ACCENT if x == 372 else INK, True)
             self._text(x, 348, name, 15, MUTED)
         review = has_warnings(data)
+        margin = data.get("pit_clearance", {}).get("diagnosis", {}).get("priority") == "margin"
+        heading = tr("Проверка ZIP пройдена", "ZIP verified")
+        if review:
+            heading = (tr("Проверьте отчёт", "Review the report") if margin
+                       else tr("Есть замечания к трассе", "Track warnings"))
         self._box(44, 385, 518, 91, "#242323" if review else CARD, outline="#504235" if review else LINE)
         self._text(
             63,
             411,
-            tr("Есть замечания к трассе", "Track warnings")
-            if review
-            else tr("Проверка ZIP пройдена", "ZIP verified"),
+            heading,
             17,
             GOLD if review else ACCENT,
             True,
@@ -811,7 +816,9 @@ class Dashboard:
             if data.get("plot", {}).get("pit_points_m") and (locations.get("sections") or locations.get("tightest")):
                 self._button("pit_map", 402, 393, 144, 34, tr("На карте", "Show on map"), app.pit_details,
                              flat="#342b23", fg=GOLD, size=14, stroke="#6b5034")
-            if not pit["checks"]["steering"]:
+            if pit.get("diagnosis"):
+                warning = pit_summary(data, tr)
+            elif not pit["checks"]["steering"]:
                 now = f"{pit['curvature']['minimum_radius_m']:.2f}"
                 need = f"{pit['curvature']['required_radius_m']:.2f}"
                 warning = tr(f"На пит-лейне радиус {now.replace('.', ',')} м при минимуме {need.replace('.', ',')} м.",

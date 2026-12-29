@@ -106,7 +106,7 @@ class LogWindow:
         track = data.get("track", "")
         if len(track) > 31:
             track = track[:28] + "…"
-        state = self.words.status(data.get("status", "Passed"))
+        state = self.words.status(data.get("run_log", {}).get("status", data.get("status", "Passed")))
         key = data["operation"]
         op = desktop.ACTIONS.get(key)
         name = self.words(op.title) if op else key

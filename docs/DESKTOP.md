@@ -13,7 +13,7 @@ The first launch uses English on every system. Select **RU** for Russian or **EN
 
 The [guided command](APPLY.md) uses CasADi/IPOPT and a complete fleet. It automatically permits the bounded connector, marker and controller corrections described there. The result screen distinguishes ZIP verification, model estimates, original track findings and the physical pit clearance verdict. Review warnings before using a copy. [Краткая инструкция на русском](START_RU.md).
 
-Before starting, **Settings** lets you disable pit-line fitting or [driver aid updates](DRIVER_AIDS.md), and optionally require full physical clearance before saving. These options apply to the guided calculation. Review a remaining pit warning with **Show on map**. It centres the first affected section. **Next issue** cycles through the remaining locations and the tightest turn if needed. Read the approximate distance from pit entry and the reason below the map.
+Before starting, **Settings** lets you disable pit-line fitting or [driver aid updates](DRIVER_AIDS.md), and optionally require full physical clearance before saving. These options apply to the guided calculation. Review a remaining pit warning with **Show on map**. It centres an on-line issue first when available. Red marks on-line findings. Amber marks clearance margins or drift only. **Next issue** cycles through the remaining locations and the tightest turn if needed. Read the approximate distance from pit entry and the reason below the map.
 
 ## Advanced tools
 
@@ -35,7 +35,7 @@ Select **Run log** or press Ctrl+L on the home screen or in Advanced tools. The 
 | Warnings | Review a finding that did not itself stop the job. Inspect any listed pit distances on the track. Strict clearance makes unresolved pit findings block export. |
 | Information | Follow the stage history, vehicle passes and cancellation notices. Times are offsets from the start. |
 
-For example, **PIT_BLOCKED** means strict clearance stopped the save. Read **PIT_CLEARANCE** for affected distances and causes, correct the source and rerun. The **All** view lists critical errors first. A successful offline check does not establish in-game behavior.
+A completed **Pit clearance** inspection can return a warning about the line or an informational **PIT_MARGIN** when only a planning margin falls short. For example, **PIT_BLOCKED** means strict clearance stopped the save. Read **PIT_CLEARANCE** for affected distances and causes, correct the source and rerun. The **All** view lists critical errors first. A successful offline check does not establish in-game behavior.
 
 History is cleared when you exit. **Save text log** saves the entire selected run, including technical details that may name private paths. **Save JSON** on a result saves the full local report. **Diagnostic ZIP** contains a restricted summary with stage and issue codes. Inspect both entries before sharing. The app sends nothing automatically.
 
@@ -52,7 +52,7 @@ History is cleared when you exit. **Save text log** saves the entire selected ru
 | Installed references | Select one layout, eight common layouts or the full panel, then review [coverage, paired errors and force-law effects](INSTALLED_REFERENCES.md). The optional partial panel cannot certify surface contact. |
 | Physics lab | Choose a lateral force law and a repeat count. Review the [numerical and physical checks](PHYSICS_LAB.md) independently. |
 | Compare versions | Select two compatible benchmark or physics experiment JSON files. Differences are shown per case. |
-| [Pit clearance](PIT_CLEARANCE.md) | Preview connector repair and optional line fitting without writing a package. Look for red samples on Track and inspect the physical limits in Checks. |
+| [Pit clearance](PIT_CLEARANCE.md) | Preview connector repair and optional line fitting without writing a package. Look for red and amber samples on Track and inspect the physical limits in Checks. |
 | Package export | The default performs an in-memory dry run. The package source, controller binding and repair switches determine which changes are permitted. Review [the export contract](EXPORT.md) before enabling writes. |
 
 After **Detect game**, the desktop checks the available operations against that installation. Changing the directory clears the stored build. Run detection again after a game update. Each calculation checks the installed data independently.

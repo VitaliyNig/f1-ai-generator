@@ -1,7 +1,7 @@
 """Structured local run summaries for creators. Keep private details out of diagnostics."""
 
 from .files import new_file
-from .driver_report import pit_causes, pit_location
+from .driver_report import pit_breakdown, pit_causes, pit_location, pit_projection, pit_radius
 from .ui_text import Words
 
 
@@ -113,6 +113,8 @@ ACTIONS = {
                 "Проверьте покрытие TRN и положение маршрута на указанном участке."),
     "PIT_CLEARANCE": ("Inspect the marked sections in Pit clearance. Check tyre support, wall gaps and turn radius.",
                       "Откройте проверку пит-лейна. Проверьте опору шин, зазоры у стен и радиус поворотов."),
+    "PIT_MARGIN": ("Review the planning margin on the map. Strict clearance still requires it.",
+                   "Проверьте запас на карте. В строгом режиме он обязателен."),
     "PIT_UNCHECKED": ("Check that TS volumes and the Embree runtime are available, then run Pit clearance.",
                       "Проверьте наличие объёмов TS и модуля Embree, затем запустите проверку пит-лейна."),
     "PIT_BLOCKED": ("Resolve the pit findings before saving with strict clearance enabled.",
@@ -298,6 +300,13 @@ def attach(data, *, stage=None):
         issues.append(row)
 
     primary = _detail(data)
+    pit = data.get("pit_clearance", {})
+    diagnosis = pit.get("diagnosis", {})
+    margin = diagnosis.get("priority") == "margin"
+    # A read-only audit can return exit 3 after a successful measurement.
+    # An actual export refusal remains critical even for margin-only results.
+    if operation == "pit-audit" and status == "Rejected" and diagnosis:
+        status = "Margin only" if margin else "Review"
     failed = status in ("Failed", "Rejected")
     if failed:
         stage, code = _problem(data, stage, primary)
@@ -312,7 +321,11 @@ def attach(data, *, stage=None):
             continue
         where, code = next(((s, c) for prefix, s, c in WARNINGS if text.startswith(prefix)),
                            ("analysis", "NOTICE"))
-        info = text.startswith(("Offline export only.", "Separate native fragments only."))
+        if code == "PIT_CLEARANCE" and margin:
+            code = "PIT_MARGIN"
+        info = code == "PIT_MARGIN" or text.startswith(("Offline export only.", "Separate native fragments only.",
+            "Sampled static PIT axis", "In-memory connector and marker proposal only.",
+            "Conditional steering-only view."))
         issue("info" if info else "warning", where, code, text)
     if status in ("Inconclusive", "Review") and operation != "discover" and not any(i["level"] == "warning" for i in issues):
         issue("warning", stage, "CHECK", primary or status)
@@ -322,12 +335,14 @@ def attach(data, *, stage=None):
         issue("warning", "game", "GAME", "No compatible installation")
     # Keep compact measurements so a creator can locate the problem without a full JSON dump.
     for item in issues:
-        if item["code"] == "PIT_CLEARANCE":
-            pit = data.get("pit_clearance", {})
+        if item["code"] in ("PIT_CLEARANCE", "PIT_MARGIN"):
             locations = pit.get("locations", {})
             axis = pit.get("axis", {})
             count = axis.get("axis_faults", {}).get("count")
-            if count is not None and axis.get("samples"):
+            if diagnosis:
+                item["summary"] = tuple("  ".join(filter(None, (pit_breakdown(pit, t.choose),
+                    pit_radius(pit, t.choose), pit_projection(pit, t.choose)))) for t in (Words(), Words("ru")))
+            elif count is not None and axis.get("samples"):
                 total = axis["samples"]
                 item["summary"] = (
                     f"{count} of {total} samples failed the clearance check.",
@@ -338,10 +353,16 @@ def attach(data, *, stage=None):
                     item["summary"] = (en + " The steering radius check also failed.",
                                        ru + " Радиус поворота не прошёл проверку.")
             notes = []
-            for section in locations.get("sections", [])[:20]:
+            sections = sorted(locations.get("sections", []),
+                              key=lambda row: -row.get("breakdown", {}).get("on_line", 0))
+            limit = 6 if diagnosis else 20
+            for section in sections[:limit]:
                 if "at_m" in section or ("start_m" in section and "end_m" in section) or "segments" in section:
                     notes.append(tuple(pit_location(section, t.choose) + "  ·  " + pit_causes(section, t.choose)
                                        for t in (Words(), Words("ru"))))
+            if len(sections) > limit:
+                n = len(sections) - limit
+                notes.append((f"{n} more sections in the full report.", f"Остальные участки в полном отчёте — {n}."))
             tight = locations.get("tightest", {})
             if "at_m" in tight:
                 notes.append((f"Tightest turn at {tight['at_m']:.0f} m", f"Самый резкий поворот на {tight['at_m']:.0f} м"))

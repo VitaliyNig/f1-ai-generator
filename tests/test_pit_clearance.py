@@ -130,6 +130,68 @@ class StaticPit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "budget"):
             sampling_counts(dict(line=np.array([[0, 0, 0], [0, 0, 1], [0, 0, 20000], [0, 0, 20001]])))
 
+    def test_on_line_reserve_and_pose_only_are_disjoint_at_each_sample(self):
+        for x, at_centre in ((.9, "on_line"), (1.2, "reserve_only"), (1.49, "tracking_only")):
+            rail = [[x, .1, 18.05], [x, .1, 18.06], [x, .2, 18.05]]
+            result, bad, stats = run_axis(Flat([rail]))
+            groups = result["breakdown"]
+            self.assertEqual(sum(groups.values()), int(bad.sum()))
+            self.assertGreater(groups[at_centre], 0)
+            self.assertEqual(len(stats["on_line_indices"]), groups["on_line"])
+            self.assertEqual(result["on_line_causes"]["wall"], groups["on_line"])
+            self.assertEqual(bool(groups["on_line"]), x == .9)
+            self.assertEqual(result["zero_pose"]["body"]["count"], groups["on_line"] + groups["reserve_only"])
+            for name in groups:
+                self.assertEqual(sum(row["breakdown"][name] for row in result["sections"]), groups[name])
+            self.assertFalse(result["axis_passed"])
+
+    def test_trackspace_margin_uses_its_own_centred_probes(self):
+        ids, plan, _ = pit_axis(route())
+        for width, group in ((1.20, "reserve_only"), (.95, "on_line"), (1.4, "tracking_only")):
+            safety = PitSafety(Flat(), [dict(wheels=wheel_geometry(vehicle()))],
+                               lambda xyz: abs(xyz[:, 0]) < width, "PAVED",
+                               lambda xyz: np.ones(len(xyz), bool)).with_tracking(.25, 4)
+            result, bad, _ = audit.measure(plan, len(ids), safety)
+            self.assertTrue(bad.all())
+            self.assertEqual(result["breakdown"][group], len(bad))
+
+    def test_separate_locations_do_not_cover_clean_samples_in_one_cubic(self):
+        ids, plan, _ = pit_axis(route())
+        def centre(xyz):
+            return ~((abs(xyz[:, 2] - 13.) < .01) | (abs(xyz[:, 2] - 14.) < .01))
+
+        safety = PitSafety(Flat(), [dict(wheels=wheel_geometry(vehicle()))],
+                           lambda xyz: np.ones(len(xyz), bool), "PAVED", centre)
+        result, bad, _ = audit.measure(plan, len(ids), safety)
+        self.assertEqual(len(result["axis_faults"]["groups"]), 1)
+        self.assertEqual(len(result["sections"]), 2)
+        self.assertEqual(result["on_line_causes"]["pit_centre"], 2)
+        for row in result["sections"]:
+            self.assertEqual(row["first_sample"], row["last_sample"])
+            self.assertTrue(bad[row["first_sample"]])
+
+    def test_projection_only_is_identified_without_accepting_the_road(self):
+        class NarrowRoad(Flat):
+            def _ground_hit_raw(self, points):
+                y, code, valid, missing = super()._ground_hit_raw(points)
+                code[abs(np.asarray(points).reshape(-1, 3)[:, 0]) > .87] = "GRS+"
+                return y, code, valid, missing
+
+        result, bad, _ = run_axis(NarrowRoad())
+        self.assertTrue(bad.all())
+        self.assertEqual(result["on_line_causes"]["projection_only"], len(bad))
+        self.assertEqual(result["breakdown"]["on_line"], len(bad))
+        self.assertFalse(result["axis_passed"])
+
+    def test_radius_distinguishes_vehicle_minimum_and_margin_at_both_boundaries(self):
+        result, _, _ = run_axis(Flat())
+        cases = [(1/10. - .001, "reserve"), (1/10., "reserve"), (1/10. + .001, "model"),
+                 (1/12., "clear"), (0., "clear")]
+        for curve, expected in cases:
+            finding = audit._diagnosis(result, curve, 10., 12.)
+            self.assertEqual(finding["steering"], expected)
+            self.assertEqual(finding["priority"], {"reserve": "margin", "model": "review", "clear": "clear"}[expected])
+
     def test_paved_line_and_subgrid_wall_in_tracking_envelope(self):
         result, bad, stats = run_axis(Flat())
         self.assertTrue(result["axis_passed"])

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.24 · Pit clearance findings
+
+- Separate on-line findings, clearance reserve and drift or yaw. Report the model steering minimum and planning margin separately.
+- A completed pit inspection lists warnings or information. An actual export refusal is still critical. The full strict test, CLI verdicts, repair constraints and exit codes are unchanged.
+- Distinguish the full tyre projection from its centre sample. Mark on-line and margin-only samples separately and split affected areas at clean gaps. F1 25 adapter 0.13.0.
+
 ## 0.1.0-alpha.23 · Creator run log
 
 - Open **Run log** with Ctrl+L in either desktop view to follow the current stage and review up to 12 runs this session.

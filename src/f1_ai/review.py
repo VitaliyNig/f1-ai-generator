@@ -361,7 +361,7 @@ def _pit_rows(report):
     yield (
         report["status"],
         "Pit clearance",
-        f"{faults['count']} / {axis['samples']} stations outside limits, {faults['central']} interior",
+        f"{faults['count']} / {axis['samples']} flagged in the full check, {faults['central']} interior",
     )
     yield (
         "Info",
@@ -383,7 +383,7 @@ def _pit_rows(report):
     yield (
         "Passed" if report["checks"]["steering"] else "Rejected",
         "Steering",
-        f"{value}   /   Required radius {radius['required_radius_m']:.3f} m",
+        f"{value}   /   Planning target {radius['required_radius_m']:.3f} m",
     )
     for name in ("wheel", "body"):
         count = axis["zero_pose"][name]["central"]

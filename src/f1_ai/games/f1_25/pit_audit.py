@@ -9,7 +9,7 @@ from . import AUXILIARY, CLASSES, dynamics, handling, layout_guards, native, ter
 from .analysis import route_view
 from .clearance import CLEARANCE, Surface
 from .formats import parse_bxml
-from .pit_sampling import TRACKING_TIERS, STEP_M, PitSafety, pit_axis
+from .pit_sampling import TRACKING_TIERS, STEP_M, PitSafety, footprint, pit_axis
 from .pit_vehicle import PLANNING_RADIUS_MARGIN, steering_geometry, steering_view, wheel_geometry
 from .space_coverage import NativeTrackSpace
 from ...swofty import inspect
@@ -88,6 +88,41 @@ def _mask(mask, segments, interior):
     )
 
 
+def _classify(p, axis, safety, failed, pit, covered, bodies, tyres, walls, floor):
+    """Explain a strict finding without changing its mask or any fit constraint."""
+    # TS uses discrete probes. Attribute only an observed TS failure at a
+    # station, never extrapolate from a different footprint or a different pose.
+    wide = np.zeros(len(p), bool)
+    inner = wide.copy()
+    ix = np.flatnonzero(~covered)
+    if len(ix):
+        for reserve, mask in ((True, wide), (False, inner)):
+            probes = footprint(p[ix], axis[ix], reserve=reserve)
+            mask[ix] = ~safety.coverage(probes.reshape(-1, 3)).reshape(len(ix), -1).all(1)
+    centred = ~pit | ~bodies | ~tyres | wide
+    causes = dict(pit_centre=~pit, floor=floor, wall=walls, wheel=~tyres, trackspace=wide & inner)
+    nominal = np.logical_or.reduce(list(causes.values()))
+    groups = dict(on_line=failed & nominal, reserve_only=failed & centred & ~nominal,
+                  tracking_only=failed & ~centred)
+    return groups, causes
+
+
+def _counts(groups, rows=slice(None)):
+    return {key: int(mask[rows].sum()) for key, mask in groups.items()}
+
+
+def _diagnosis(summary, curvature, authored, required):
+    """Distinguish model limits from planning margins. Never certify dynamic contact."""
+    steering = ("model" if curvature > 1. / authored else
+                "reserve" if curvature > 1. / required else "clear")
+    counts = summary["breakdown"]
+    review = counts["on_line"] > 0 or steering == "model"
+    clear = summary["axis_passed"] and steering == "clear"
+    priority = "review" if review else "clear" if clear else "margin"
+    return dict(schema="pit-findings/1", priority=priority, steering=steering,
+                on_line_causes=summary["on_line_causes"], **counts)
+
+
 def measure(plan, gate_count, safety, progress=None):
     """Report union, isolated zero pose, finite samples and first failure per pose."""
     p, t, seg = plan["points"], plan["tangent"], plan["segment"]
@@ -104,8 +139,13 @@ def measure(plan, gate_count, safety, progress=None):
     axis = t.copy()
     axis[:, 1] = 0.0
     axis /= np.linalg.norm(axis, axis=1, keepdims=True)
-    bodies, _ = safety.surface.body(p, axis, allow_wing_overhang=True)
-    tyres, stats = safety.surface.wheel_support(p, axis, safety.profiles, policy=safety.policy)
+    core_hits = np.zeros(len(p), bool)
+    centred = {}
+    bodies, _ = safety.surface.body(p, axis, allow_wing_overhang=True, failures=centred,
+                                    core_hits=core_hits if reasons is not None else None)
+    centre_not_paved = np.zeros(len(p), bool)
+    tyres, stats = safety.surface.wheel_support(p, axis, safety.profiles, policy=safety.policy,
+                                                centre_not_paved=centre_not_paved)
     stations = np.c_[p[interior], axis[interior], seg[interior]].astype("<f8", copy=False)
     detail["scope"] = "whole_axis"
     summary = dict(
@@ -122,10 +162,24 @@ def measure(plan, gate_count, safety, progress=None):
         zero_pose=dict(body=_mask(~bodies, seg, interior), wheel=_mask(~tyres, seg, interior)),
     )
     if "phase" in plan:
+        groups, causes = _classify(p, axis, safety, failed, pit, covered, bodies, tyres, core_hits, centred["floor"])
+        # A paved centre cannot certify a contact patch, a step, or a gap at
+        # the edge of a tyre. Never use this comparison as an admission test.
+        other = np.logical_or.reduce([mask for key, mask in causes.items() if key != "wheel"])
+        causes["projection_only"] = ~tyres & ~centre_not_paved & ~other
+        summary["on_line_causes"] = _counts(causes, groups["on_line"])
+        summary["breakdown"] = _counts(groups)
+        stats["on_line_indices"] = np.flatnonzero(groups["on_line"]).tolist()
         sections = summary["sections"] = []
-        for start, stop in summary["axis_faults"]["groups"]:
-            rows = np.flatnonzero(failed & (seg >= start) & (seg <= stop))
-            sections.append(dict(segments=[start, stop], count=len(rows),
+        # A cubic may contain two isolated issues with a clean interval
+        # between them. Keep segment groups in the legacy mask only.
+        indices = np.flatnonzero(failed)
+        for rows in np.split(indices, np.flatnonzero(np.diff(indices) > 1) + 1):
+            if not len(rows):
+                continue
+            sections.append(dict(segments=[int(seg[rows[0]]), int(seg[rows[-1]])], count=len(rows),
+                                 breakdown=_counts(groups, rows),
+                                 on_line_causes=_counts(causes, rows[groups["on_line"][rows]]),
                                  first_sample=int(rows[0]), last_sample=int(rows[-1]),
                                  physical=int((~physical[rows]).sum()),
                                  causes={key: int(mask[rows].sum()) for key, mask in reasons.items()},
@@ -252,6 +306,7 @@ def assess(
     if plot is not None:
         plot["pit_points_m"] = plan["points"].tolist()
         plot["pit_faults"] = np.flatnonzero(faults).tolist()
+        plot["pit_on_line"] = stats["on_line_indices"]
     checks = dict(
         schema="pit-corridor/1",
         status="Passed" if passed else "Rejected",
@@ -285,7 +340,8 @@ def assess(
             ground_faces=len(surface.ground_triangles),
             volume_bands=len(space.rows),
         ),
-        axis={k: v for k, v in result.items() if k != "sections"},
+        diagnosis=_diagnosis(result, maximum["curvature"], peak, target),
+        axis={k: v for k, v in result.items() if k not in ("sections", "breakdown", "on_line_causes")},
         locations=_locations(package.roots["AISplineData"], package.roots["TrackSpace"],
                              plan, result, maximum, radius_ok),
         junction_comparison=comparison,
@@ -307,12 +363,14 @@ def assess(
                 checks=dict(axis=result["axis_passed"], steering=radius_ok),
                 curvature=dict(checks["curvature"], maximum=maximum,
                                minimum_radius_m=1./maximum["curvature"] if maximum["curvature"] > 0 else None),
-                axis={k: v for k, v in result.items() if k != "sections"}, junction_comparison=None,
+                diagnosis=_diagnosis(result, maximum["curvature"], peak, target),
+                axis={k: v for k, v in result.items() if k not in ("sections", "breakdown", "on_line_causes")}, junction_comparison=None,
                 locations=_locations(saved, package.roots["TrackSpace"], plan, result, maximum, radius_ok),
                 timing_s=dict(inputs=ready-start, sampling=time.perf_counter()-ready),
             )
             if plot is not None:
-                plot.update(pit_points_m=plan["points"].tolist(), pit_faults=np.flatnonzero(faults).tolist())
+                plot.update(pit_points_m=plan["points"].tolist(), pit_faults=np.flatnonzero(faults).tolist(),
+                            pit_on_line=stats["on_line_indices"])
     if progress:
         progress(9, 9, "PIT clearance checked")
     return checks
@@ -322,6 +380,11 @@ def message(checks):
     if checks["status"] == "Inconclusive":
         return checks["reason"]
     axis = checks["axis"]
+    if info := checks.get("diagnosis"):
+        steering = {"clear": "Turn radius meets the planning target.", "model": "Below the model radius.",
+                    "reserve": "Turn radius meets the model minimum but lacks planning margin."}
+        return (f"PIT clearance review. {info['on_line']} on line, {info['reserve_only']} reserve only, "
+                f"{info['tracking_only']} drift or yaw only. " + steering[info["steering"]])
     return (
         f"PIT clearance {checks['status']}. {axis['axis_faults']['count']} / {axis['samples']} failing stations, "
         f"{axis['axis_faults']['central']} interior. Walls {axis['body']['wall_bad']}, "

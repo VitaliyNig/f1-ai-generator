@@ -146,6 +146,10 @@ def check_result(parent):
     pit = dict(status="Rejected", locations=dict(sections=[part]), vehicles=1, axis=axis,
                settings=dict(steering="DONOR", shoulder="PAVED", tier=dict(total_lateral_m=.25, total_yaw_deg=4)),
                checks=dict(axis=False, steering=True), curvature=dict(minimum_radius_m=20., required_radius_m=15.))
+    part["breakdown"] = dict(on_line=1, reserve_only=0, tracking_only=0)
+    pit["diagnosis"] = dict(priority="review", steering="clear", **part["breakdown"])
+    pit["settings"]["body_reserve_m"] = .3
+    plot["pit_on_line"] = [0]
     record = dict(operation="apply", status="Passed", plot=plot, pit_clearance=pit, guidance=aid,
                   trajectory=dict(original_m=line, candidate_m=line, applied=True),
                   export=dict(verification_only=False, changed_resources=3, unchanged_fragments=15, sha256="d"*64))
@@ -157,6 +161,8 @@ def check_result(parent):
             app.show_guided()
             screen.geometry("1000x665")
             screen.update()
+            if app.track.pit_on_line != {0}:
+                raise RuntimeError("The nominal pit sample at the first gate was lost")
             app.panel.rows[0].invoke()
             screen.update()
             if app.operation != "result" or app.track.issue_index != 0 or app.paths.winfo_ismapped():

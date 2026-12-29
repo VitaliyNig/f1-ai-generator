@@ -451,7 +451,7 @@ def summary(data):
         pit = data["pit_clearance"]
         small["pit_clearance"] = {
             k: pit[k]
-            for k in ("status", "reason", "checks", "vehicles", "curvature", "junction_comparison")
+            for k in ("status", "reason", "checks", "vehicles", "curvature", "junction_comparison", "diagnosis")
             if k in pit
         }
         if "axis" in pit:

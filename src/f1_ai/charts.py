@@ -82,6 +82,8 @@ class CircuitMap(Plot):
         self.model = (p, q, pit, brakes) if p else None
         self.applied = bool(data.get("trajectory", {}).get("applied"))
         self.pit_faults = data.get("plot", {}).get("pit_faults", ())
+        self.pit_on_line = set(data.get("plot", {}).get("pit_on_line", self.pit_faults))
+        self.radius_margin = data.get("pit_clearance", {}).get("diagnosis", {}).get("steering") == "reserve"
         self.guidance = data.get("plot", {}).get("guidance")
         self.gears = data.get("guidance", {}).get("gears", ())
         locations = data.get("pit_clearance", {}).get("locations", {})
@@ -92,9 +94,13 @@ class CircuitMap(Plot):
         if 0 <= self.tightest < len(pit):
             radius = data["pit_clearance"].get("curvature", {})
             turn = dict(tightest, first_sample=self.tightest, last_sample=self.tightest,
-                        actual=radius.get("minimum_radius_m"), target=radius.get("required_radius_m"))
+                        actual=radius.get("minimum_radius_m"), target=radius.get("required_radius_m"),
+                        margin=self.radius_margin)
             self.issues.append(turn)
             self.issues.sort(key=lambda row: row["first_sample"])
+        if "pit_on_line" in data.get("plot", {}):
+            # Centre-line problems first, with their original distance and map indices.
+            self.issues.sort(key=lambda r: r.get("margin", not r.get("breakdown", {}).get("on_line", 0)))
         self.issue_index = -1
         self.fit()
 
@@ -123,8 +129,10 @@ class CircuitMap(Plot):
             label += "  ·  " + reasons
         if item.get("actual") is not None and item.get("target") is not None:
             current, needed = (self.t.number(f"{item[k]:.2f}") for k in ("actual", "target"))
-            label += self.t.choose(f"  ·  радиус {current} м при минимуме {needed} м",
-                                   f"  ·  radius {current} m, minimum {needed} m")
+            label += self.t.choose(f"  ·  радиус {current} м, с запасом {needed} м",
+                                   f"  ·  radius {current} m, planning target {needed} m")
+            if item.get("margin"):
+                label += self.t.choose("  ·  только запас", "  ·  margin only")
         return label
 
     def focus_prompt(self, index):
@@ -248,29 +256,31 @@ class CircuitMap(Plot):
                 for i in self.pit_faults:
                     if type(i) is not int or not 0 <= i < len(pit):
                         continue
-                    if not runs or runs[-1][1] + 1 != i:
-                        runs.append([i, i])
+                    color = RED if i in self.pit_on_line else ORANGE
+                    if not runs or runs[-1][1] + 1 != i or runs[-1][2] != color:
+                        runs.append([i, i, color])
                     else:
                         runs[-1][1] = i
-                for first, last in runs:
+                for first, last, color in sorted(runs, key=lambda row: row[2] == RED):
                     a, b = xy(pit[first]), xy(pit[last])
                     if math.dist(a, b) < 2:
                         x, y = a
-                        self.create_oval(x - 3, y - 3, x + 3, y + 3, fill=RED, outline="")
+                        self.create_oval(x - 3, y - 3, x + 3, y + 3, fill=color, outline="")
                     if first < last:
                         _line(
                             self,
                             [xy(point) for point in pit[first : last + 1]],
-                            fill=RED,
+                            fill=color,
                             width=4,
                             joinstyle="round",
                         )
-                keys.append((RED, "Pit faults"))
             if 0 <= self.tightest < len(pit):
                 x, y = xy(pit[self.tightest])
-                self.create_oval(x-7, y-7, x+7, y+7, outline=RED, width=2)
-                if not self.pit_faults:
-                    keys.append((RED, "Pit faults"))
+                self.create_oval(x-7, y-7, x+7, y+7, outline=ORANGE if self.radius_margin else RED, width=2)
+            if self.pit_on_line or (self.tightest >= 0 and not self.radius_margin):
+                keys.append((RED, "On line"))
+            if len(self.pit_faults) > len(self.pit_on_line) or self.radius_margin:
+                keys.append((ORANGE, "Margin"))
         self.markers = []
         if brakes and self.show_marks:
             for marker in brakes:

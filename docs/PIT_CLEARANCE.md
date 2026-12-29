@@ -11,7 +11,7 @@ f1-ai export $track --game $game --repair-pit --require-pit-clearance --verify-o
 
 The Python installation needs the `pit` extra. The local Windows folder includes the ray tracer. Run `.\f1-ai.exe --check-pit` to check a hit and a miss without game data.
 
-The first command measures the original pit route, including the influence of its two main control gates. The second tests a possible entry or exit link and a missing yield interval in memory using the [export checks](EXPORT.md). Neither command writes a package. A rejected physical check returns code 3 with a readable report. Exit 2 indicates a processing error, such as a missing or invalid input. Select **Track** to locate failed samples in red. Use **Checks** for steering, grouped segment IDs and individual causes.
+The first command measures the original pit route, including the influence of its two main control gates. The second tests a possible entry or exit link and a missing yield interval in memory using the [export checks](EXPORT.md). Neither command writes a package. A rejected physical check returns code 3 with a readable report. Exit 2 indicates a processing error, such as a missing or invalid input. Select **Track** to locate on-line findings in red and additional margin checks in amber. Use **Checks** for steering, grouped segment IDs and individual causes.
 
 ## Inputs and measurement
 
@@ -27,6 +27,24 @@ Use one supported Swofty track, its native AISplineData, TRN collision, TS volum
 A wheel-grid sample with no raw hit can be inferred only from eight hard hits on a 2 mm ring with a height span at most 5 mm. An existing hit keeps its material. The seam counter includes repeated poses, wheels and unique geometries. Model-based wheel centres can differ from the authored centres. The tests use static poses and cannot establish controller tracking accuracy, suspension contact, behaviour in traffic or in-game safety.
 
 ## Reading the result
+
+This inspects the route along the pit lane. The test does not simulate the pit crew, service times or entry into an individual pit box. A station is counted once even if multiple checks flag it. A long cluster can come from one obstacle.
+
+Read `pit_clearance.diagnosis` (schema `pit-findings/1`) before acting on the strict result. The first matching row owns each flagged station. These three counts sum to `axis.axis_faults.count`.
+
+| Field | What triggered the check | What to inspect |
+| --- | --- | --- |
+| `on_line` | Centred car, no extra horizontal body clearance. Includes full authored tyre projections, floor support, pit centre and track-volume probes. | Check the listed distances, route volumes, surface and barriers first. |
+| `reserve_only` | Centred car flagged only with the 0.30 m clearance reserve. | Check the available space. This alone does not establish a collision. |
+| `tracking_only` | Centred checks pass including the reserve. Only a lateral offset or a heading change flags the sample. | Review room for tracking error near walls and seams. |
+
+The tyre calculation still bounds the complete projection over steering and toe. `on_line_causes.projection_only` counts stations where only this tyre check raised a centred finding and every authored wheel centre had a hard-surface witness. These stations are included in `on_line`. A hard centre alone cannot prove full contact. Other cause counters may overlap.
+
+Steering is checked separately. `model` means the radius falls below the vehicle-model minimum. `reserve` means it meets that minimum but misses the planning target. `clear` means it meets both. Steering does not add to the number of flagged stations.
+
+**Run log** reports a completed inspection as a warning when the model flags the line and as information when only the margin is missing. For compatibility the strict physical result remains `Rejected` with exit 3 in either case. A refused export remains critical. Strict mode still tests all nine poses, the full reserve and the planning radius. Automatic fitting continues to use the full test.
+
+With `--plot-data`, `pit_on_line` is a subset of `pit_faults`. The latter contains every strict finding. The map opens on a centred issue first when available. `locations.sections` uses contiguous failed sample runs, so a clear stretch between two findings on one cubic is no longer included in their reported extent.
 
 - `pit_clearance.axis.axis_faults` is the union of physical, volume and centre failures. The groups are inclusive ranges of one-based cubic segment IDs. Interior counts exclude the three end segments on each side. The interior SHA-256 values allow independent comparison of stations and masks.
 - Nine combinations of lateral displacement and yaw include zero and both signs. The first failing pose ends the physical check for that station. Body failures take precedence over wheels. Counts can overlap. `zero_pose` retests the centred footprint and tyres separately.

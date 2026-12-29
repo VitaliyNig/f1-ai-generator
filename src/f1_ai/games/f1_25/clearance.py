@@ -260,7 +260,7 @@ class Surface:
 
     def wheel_support(
         self, points, tangent, profiles, *, policy='PAVED', grass_edge=0.15, max_step=0.05, sample_step=0.10,
-        unresolved=None
+        unresolved=None, centre_not_paved=None
     ):
         """Sample full authored tyre projections; allow at most one GRS+ patch.
 
@@ -329,6 +329,10 @@ class Surface:
                     if unresolved is not None:
                         unresolved[a:b] |= ~v.all(1)
                     hard = v & np.isin(c, pit_codes)
+                    if centre_not_paved is not None:
+                        # Both grid dimensions are odd. This is the authored
+                        # wheel centre, with the same seam policy as every ray.
+                        centre_not_paved[a:b] |= ~hard[:, (nx // 2) * nz + nz // 2]
                     grass = v & (c == 'GRS+')
                     accepted = (hard | grass).all(1)
                     # Detrend smooth longitudinal grade / banking (clamped <= 16%) so hilly pit lanes
@@ -416,7 +420,7 @@ class Surface:
         radius = np.abs(axes) @ half if np.ndim(half) == 1 else np.einsum('nac,nc->na', np.abs(axes), half)
         return ((projected.min(1) <= radius + 1e-7) & (projected.max(1) >= -radius - 1e-7)).all(1)
 
-    def _body_walls(self, points, right, tangent, floor_y, floor_top):
+    def _body_walls(self, points, right, tangent, floor_y, floor_top, *, core_hits=None):
         # Size-binned BVHs avoid testing each body against the complete track.
         # Triangles are indexed by their XZ enclosing circle, never just centroid.
         if not hasattr(self, '_body_wall_index'):
@@ -473,6 +477,13 @@ class Surface:
                 continue
             hit = self._triangle_box(local, half)
             wall[ix[hit]] = True
+            if core_hits is not None and hit.any():
+                # Same centre, height and faces. The horizontal reserve is
+                # symmetric, so the smaller box is a subset of every SAT test.
+                inner = half[hit].copy()
+                inner[:, 0] = BODY_HALF_WIDTH
+                inner[:, 2] = (FRONT_LENGTH + REAR_LENGTH) / 2
+                core_hits[ix[hit][self._triangle_box(local[hit], inner)]] = True
             near = local[hit].copy()
             near[:, :, 1] += 0.425
             lowhalf = half[hit].copy()
@@ -481,7 +492,7 @@ class Surface:
         return wall, low
 
     def body(self, points, tangent, *, allow_wing_overhang=False, edge_terrain=None, edge_allowed=None,
-             failures=None):
+             failures=None, core_hits=None):
         """Native-bounds safety rectangle, floor probes and continuous wall test.
 
         Triangle/box SAT clips source walls to floor+.05..1.20 and the full
@@ -534,7 +545,7 @@ class Surface:
         high = np.where(np.isfinite(high), high, points[:, 1])
         low = np.minimum(low, np.where(centre_ok, centre_y, low))
         high = np.maximum(high, np.where(centre_ok, centre_y, high))
-        wall, low_wall = self._body_walls(points, right, tangent, low, high)
+        wall, low_wall = self._body_walls(points, right, tangent, low, high, core_hits=core_hits)
         if allow_wing_overhang:
             # An upward unknown rail cap is not harmless supporting ground.
             # Test it continuously too, including caps between tyre samples.
@@ -543,7 +554,7 @@ class Surface:
                 mask = ~np.isin(self.ground_codes, (*self._hard_codes(pit=True), 'GRS+'))
                 extra.wall_triangles = np.asarray(self.ground_triangles)[mask]
                 self._pit_raised_obstacles = extra
-            extra, extra_low = self._pit_raised_obstacles._body_walls(points, right, tangent, low, high)
+            extra, extra_low = self._pit_raised_obstacles._body_walls(points, right, tangent, low, high, core_hits=core_hits)
             wall |= extra
             low_wall |= extra_low
         floor &= centre_ok

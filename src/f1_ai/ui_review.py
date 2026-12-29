@@ -3,10 +3,18 @@
 import re
 
 from . import review
-from .driver_report import pit_causes, pit_location
+from .driver_report import pit_breakdown, pit_causes, pit_location, pit_projection, pit_radius
 
 
 def _pit_checks(pit, t):
+    if pit.get("diagnosis"):
+        diagnosis = pit["diagnosis"]
+        state = {"clear": "Passed", "margin": "Info", "review": "Review"}[diagnosis["priority"]]
+        yield state, t("Pit clearance"), pit_breakdown(pit, t.choose)
+        if projection := pit_projection(pit, t.choose):
+            yield "Review", t("Wheel support"), projection
+        if radius := pit_radius(pit, t.choose):
+            yield "Review" if diagnosis["steering"] == "model" else "Info", t("Steering"), radius
     if not t.ru:
         yield from review._pit_rows(pit)
         return
@@ -33,7 +41,7 @@ def _pit_checks(pit, t):
     actual = radius["minimum_radius_m"]
     value = f"{actual:.3f} м" if actual is not None else "Прямая"
     yield ("Passed" if pit["checks"]["steering"] else "Rejected", "Радиус поворота",
-           t.number(f"{value}   /   Минимум по модели {radius['required_radius_m']:.3f} м"))
+           t.number(f"{value}   /   С запасом {radius['required_radius_m']:.3f} м"))
     for name in ("wheel", "body"):
         count = axis["zero_pose"][name]["central"]
         label = "Колёса" if name == "wheel" else "Кузов"
@@ -58,7 +66,10 @@ def _specific(data, t):
                         f"Moved {moved} gates. Failing samples    {old} → {now}")
         yield ("Passed" if pit["status"] == "Passed" else "Review", t("Pit adjustment"), note)
     if pit:
-        yield from _pit_checks(pit, t)
+        for state, title, detail in _pit_checks(pit, t):
+            if state == "Rejected" and pit.get("diagnosis"):
+                state = "Info" if pit["diagnosis"]["priority"] == "margin" else "Review"
+            yield state, title, detail
         for part in pit.get("locations", {}).get("sections", ()):
             x = pit_location(part, t.choose)
             if "start_m" in part:
@@ -66,7 +77,8 @@ def _specific(data, t):
             label = pit_causes(part, t.choose)
             if label:
                 x += "   ·   " + label
-            yield "Review", t("Pit segment"), x + t.choose(f". Точек — {part['count']}", f". Samples   {part['count']}")
+            status = "Info" if part.get("breakdown", {}).get("on_line") == 0 else "Review"
+            yield status, t("Pit segment"), x + t.choose(f". Точек — {part['count']}", f". Samples   {part['count']}")
     if aid := data.get("guidance"):
         drl, gear = aid["after"]["main_drl"], aid["after"]["gear"]
         verified = aid["archive_readback"] and aid["layer"]["present"]
@@ -126,6 +138,12 @@ def translated_rows(data, words):
     # The structured pit fields above carry their own coordinates and units.
     base = {k: v for k, v in data.items() if k != "pit_clearance"}
     for status, section, desc in review.review_rows(base):
+        if section == "Notice" and data.get("pit_clearance", {}).get("diagnosis"):
+            if desc.startswith("PIT clearance review."):
+                continue
+            if desc.startswith(("Sampled static PIT axis", "In-memory connector and marker proposal only.",
+                                "Conditional steering-only view.")):
+                status = "Info"
         if not words.ru:
             yield status, section, desc
         else:
