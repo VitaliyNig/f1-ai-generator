@@ -150,13 +150,28 @@ def charts(data, car):
             item = view[key]
             note = f"{state}   /   VP row {view['index']}   /   {view['mass_kg']:.1f} kg   /   Δ {item['delta_s']:+.3f} s"
             spans = (data["plot"]["limiter_m"],) if key == "pit_1" else ()
+            if "before_stations_m" in item:
+                result.append(
+                    Chart(
+                        title + " (input)",
+                        "Original distance in m",
+                        "m/s",
+                        item["before_stations_m"],
+                        {"Input": item["before_mps"]},
+                        note,
+                    )
+                )
             result.append(
                 Chart(
                     title,
                     "Distance in m",
                     "m/s",
                     item["stations_m"],
-                    {"Generated": item["after_mps"], "Input": item["before_mps"]},
+                    (
+                        {"Generated": item["after_mps"]}
+                        if "before_stations_m" in item
+                        else {"Generated": item["after_mps"], "Input": item["before_mps"]}
+                    ),
                     note,
                     spans,
                     markers if key == "main" else (),
@@ -223,6 +238,9 @@ def charts(data, car):
 
 def map_data(data):
     route = data.get("plot", data)
+    if data.get("trajectory", {}).get("applied"):
+        line = data["trajectory"]
+        return line["original_m"], line["candidate_m"], route.get("pit_points_m") or (), route.get("brake_points") or ()
     points = data.get("original_m") or route.get("points_m") or ()
     return points, data.get("candidate_m") or (), route.get("pit_points_m") or (), route.get("brake_points") or ()
 

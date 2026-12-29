@@ -76,6 +76,19 @@ def load(path):
     return result
 
 
+def _apply_paths(args):
+    """Bind all paths before the shared collision and cancellation checks."""
+    from .catalog import operation
+    from .files import suggested_zip
+
+    if args.game is None:
+        args.game = operation(args.game_id, "auto_game")().root
+    else:
+        args.game = operation(args.game_id, "probe")(args.game).root
+    if args.destination is None and not args.verify_only:
+        args.destination = suggested_zip(args.package, args.game)
+
+
 def execute(args, *, progress=None):
     from . import benchmarks
 
@@ -145,6 +158,19 @@ def execute(args, *, progress=None):
             transfer=args.transfer,
             progress=progress,
         )
+    if op == "apply":
+        result = handler(
+            args.package,
+            args.game,
+            args.destination,
+            expected_source=args.source_sha256,
+            require_pit_clearance=args.require_pit_clearance,
+            plot_data=args.plot_data,
+            progress=progress,
+        )
+        if "export" in result and args.destination is not None:
+            result["destination"] = str(args.destination)
+        return result
     if op == "export":
         if args.destination is not None and args.destination.suffix.lower() != ".zip":
             raise ValueError("Choose a new ZIP output filename")
@@ -218,6 +244,7 @@ def parser(parser_class=argparse.ArgumentParser):
         if name in (
             "detect",
             "discover",
+            "apply",
             "qualifying",
             "inspect",
             "validate",
@@ -231,7 +258,16 @@ def parser(parser_class=argparse.ArgumentParser):
             "export",
         ):
             command.add_argument("--game-id", default=DEFAULT_GAME, help="Select an ID from the games command")
-        if name in ("inspect", "validate", "generate", "strategy", "export", "native-reference", "pit-audit"):
+        if name in (
+            "inspect",
+            "validate",
+            "generate",
+            "strategy",
+            "export",
+            "apply",
+            "native-reference",
+            "pit-audit",
+        ):
             command.add_argument("--plot-data", action="store_true", help="Include local route and VP plot data")
         return command
 
@@ -304,6 +340,14 @@ def parser(parser_class=argparse.ArgumentParser):
     pit.add_argument("--steering", choices=("DONOR", "VERY_HIGH"), default="DONOR")
     pit.add_argument("--shoulder", choices=("PAVED", "ONE_WHEEL"), default="PAVED")
     pit.add_argument("--tracking-tier", choices=("standard", "narrow", "street_narrow"), default="street_narrow")
+    guided = add("apply")
+    guided.add_argument("package", type=Path, help="Track package for a full OCP and AI rebuild")
+    guided.add_argument("--game", type=Path, help="Local installation. Omit for automatic Steam detection")
+    guided.add_argument("--source-sha256", help="Require this exact SHA-256 from the validated package")
+    guided.add_argument("--require-pit-clearance", action="store_true", help="Require absolute pit clearance")
+    output = guided.add_mutually_exclusive_group()
+    output.add_argument("--destination", type=Path, help="New ZIP filename. Defaults to an unused _AI.zip sibling")
+    output.add_argument("--verify-only", action="store_true", help="Verify in memory without saving a ZIP")
     export = add("export")
     export.add_argument(
         "--require-pit-clearance",
@@ -377,6 +421,23 @@ def summary(data):
             "evidence",
         )
     }
+    if "trajectory" in data:
+        line = data["trajectory"]
+        small["trajectory"] = {
+            k: line[k]
+            for k in (
+                "status",
+                "reason",
+                "applied",
+                "solver",
+                "selected",
+                "laps",
+                "gate_validation",
+                "archive_readback",
+                "after",
+            )
+            if k in line
+        }
     if "pit_clearance" in data:
         pit = data["pit_clearance"]
         small["pit_clearance"] = {
@@ -480,6 +541,9 @@ def main(argv=None):
     )
     checked = False
     try:
+        if args.command == "apply":
+            log.check()
+            _apply_paths(args)
         preflight(args)
         checked = True
         log(0, 0, "Starting " + args.command)
@@ -490,7 +554,7 @@ def main(argv=None):
         if args.diagnostics:
             diagnostic(args.diagnostics, data)
         print(json.dumps(summary(data), indent=2) if args.human else raw)
-        if args.command in ("trajectory", "pit-audit", "export") and data.get("status") == "Rejected":
+        if args.command in ("trajectory", "pit-audit", "export", "apply") and data.get("status") == "Rejected":
             return 3
         return 1 if data.get("status") == "Failed" else 0
     except (Exception, KeyboardInterrupt) as exc:

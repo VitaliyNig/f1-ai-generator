@@ -22,6 +22,9 @@ class Action:
     inputs: tuple[str, ...] = ("package", "game")
 
 
+GUIDED = Action("OCP and full AI", "Calculate and apply all", "Write a new ZIP using verified native gates.")
+
+
 ACTIONS = {
     "inspect": Action(
         "Inspect",
@@ -112,7 +115,7 @@ ACTIONS = {
 
 def command(operation, fields, *, build=None):
     """Build argv without shell expansion, hidden defaults or silent feature fallback."""
-    action = ACTIONS[operation]
+    action = GUIDED if operation == "apply" else ACTIONS[operation]
     argv = [operation]
     for key in action.inputs:
         if not str(fields.get(key, "")).strip():
@@ -140,7 +143,7 @@ def command(operation, fields, *, build=None):
             if missing:
                 raise ValueError("Unavailable for the detected build: " + ", ".join(missing))
         argv.extend(("--game-id", game))
-    if operation in ("inspect", "validate", "generate", "strategy", "export", "native-reference", "pit-audit"):
+    if operation in ("inspect", "validate", "generate", "strategy", "export", "apply", "native-reference", "pit-audit"):
         argv.append("--plot-data")
 
     def option(field):
@@ -207,6 +210,11 @@ def command(operation, fields, *, build=None):
         for key in ("tracking_tier", "steering", "shoulder"):
             option(key)
         toggle("repair_pit")
+    elif operation == "apply":
+        if not str(fields.get("destination", "")).strip():
+            raise ValueError("Choose a new ZIP file outside the game.")
+        option("destination")
+        option("source_sha256")
     elif operation == "export":
         if fields.get("write_package"):
             if not str(fields.get("destination", "")).strip():

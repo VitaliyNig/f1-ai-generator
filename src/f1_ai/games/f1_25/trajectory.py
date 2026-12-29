@@ -124,6 +124,36 @@ def prepare(
     build = target.detect(game)
     build.require("trajectory")
     package = inspect(path, include=lambda rid, kind, track: kind == "TRN~", operations=True)
+    return _bind(
+        package,
+        game,
+        target,
+        build,
+        backend=backend,
+        fuel_kg=fuel_kg,
+        max_cpu_time_s=max_cpu_time_s,
+        mesh=mesh,
+        refine_downforce=refine_downforce,
+        transfer=transfer,
+        progress=progress,
+    )
+
+
+def _bind(
+    package,
+    game,
+    target,
+    build,
+    *,
+    backend,
+    fuel_kg=40.0,
+    max_cpu_time_s=None,
+    mesh=None,
+    refine_downforce=False,
+    transfer=True,
+    progress=None,
+):
+    """Use exactly the in-memory roots that will be consumed by native synthesis."""
     if package.summary()["missing"]:
         raise ValueError("Measured trajectory needs " + ", ".join(package.summary()["missing"]))
     root = package.roots["AISplineData"]
@@ -210,6 +240,11 @@ def _values(value):
 
 
 def _check_transfer(study, root):
+    proof, line, _ = _readback(study, root)
+    return proof, line
+
+
+def _readback(study, root):
     """Review serialized gates, including the original pit stencils and every boundary."""
     from . import bxml, formats, line_validation
 
@@ -229,7 +264,7 @@ def _check_transfer(study, root):
     proof["fragment_sha256"] = [hashlib.sha256(part).hexdigest() for part in fragments]
     proof["protected_count"] = int(study.locked.sum())
     proof["readback"] = True
-    return proof, line
+    return proof, line, decoded
 
 
 def review(study, result, transferred=None):

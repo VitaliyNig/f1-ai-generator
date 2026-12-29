@@ -30,6 +30,7 @@ DESCRIPTION = dict(
         "trajectory": ("trajectory",),
         "strategy": ("native_brakes", "native_vp", "measured", "strategy"),
         "export": ("export", "native_brakes", "native_vp", "measured", "strategy"),
+        "apply": ("trajectory", "export", "native_brakes", "native_vp", "measured", "strategy"),
         "native-reference": ("native_reference",),
         "pit-audit": ("pit_clearance",),
     },
@@ -38,8 +39,11 @@ DESCRIPTION = dict(
 
 def resolve(game, name):
     """Only registered operations can cross the adapter boundary."""
-    if name in ("discover", "probe"):
-        from .installation import discover, probe
+    if name in ("auto_game", "discover", "probe"):
+        from .installation import discover, probe, unique
+
+        if name == "auto_game":
+            return lambda: unique(discover(game))
 
         return partial(discover if name == "discover" else probe, game)
     if name == "detect":
@@ -58,9 +62,11 @@ def resolve(game, name):
         from .trajectory import trajectory
 
         return trajectory
-    if name == "export":
+    if name in ("export", "apply"):
         from ...swofty_export import export
 
+        if name == "apply":
+            return _apply_all
         return export
     if name in ("generate", "strategy"):
         from .native import generate
@@ -73,6 +79,26 @@ def resolve(game, name):
 
         return compare_samples
     raise ValueError(f"Unsupported operation {name} for {game.game}")
+
+
+def _apply_all(path, game, destination, *, progress=None, plot_data=False, require_pit_clearance=False,
+               expected_source=None):
+    """The guided action always requires an accepted trajectory and the complete measured fleet."""
+    from ...swofty_export import export
+
+    return export(
+        path,
+        game,
+        destination,
+        optimize_line=True,
+        expected_source=expected_source,
+        repair_pit=True,
+        repair_zones=True,
+        align_controllers=True,
+        progress=progress,
+        plot_data=plot_data,
+        require_pit_clearance=require_pit_clearance,
+    )
 
 
 def _strategy(path, game, *, mode="measured", strategy=True, **options):

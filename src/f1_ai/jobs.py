@@ -65,6 +65,8 @@ def shareable(data):
             "games",
             "models",
             "detect",
+            "discover",
+            "apply",
             "inspect",
             "validate",
             "optimize",

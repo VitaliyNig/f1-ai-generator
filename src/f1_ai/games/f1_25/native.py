@@ -111,13 +111,14 @@ def _source_ids(ids, added_ids):
     return ids - added_ids
 
 
-def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=None, added_ids=frozenset()):
-    """Generate for a user package, preserving every input row width."""
+def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=None, added_ids=frozenset(),
+               original_main=None):
+    """Keep row widths except for an explicit, validated change of main geometry."""
     return _solve_vehicle(inputs, car, geometry, grids, cap=cap, wing=wing, pressure=pressure,
-                          options=options, added_ids=added_ids, installed_reference=False)
+                          options=options, added_ids=added_ids, installed_reference=False, original_main=original_main)
 
 
-def _solve_vehicle(inputs, car, geometry, grids, *, cap, wing, pressure, options, added_ids, installed_reference):
+def _solve_vehicle(inputs, car, geometry, grids, *, cap, wing, pressure, options, added_ids, installed_reference, original_main=None):
     """The offline installed-data benchmark independently constructs its full pit_1 axis."""
     ais, lines, points, limiter = geometry
     brake_data = inputs["AIBrakeSettings"]["data"]
@@ -156,6 +157,18 @@ def _solve_vehicle(inputs, car, geometry, grids, *, cap, wing, pressure, options
     fragments = bxml.checked_fragments(root, brake_data)
     widths = tuple(len(b[2][0][1]) for b in source)
     expected = roster(source)
+    if original_main is not None:
+        if installed_reference:
+            raise ValueError("An installed reference cannot be edited")
+        # A stale input width is not proof of a new axis. First resolve its own
+        # geometry, then regenerate every row at 5 m on the new gate-centre line.
+        model.vp_main_stations(*original_main, widths[0])
+        centres, _ = vp.resample(vp.racing_line(ais), True)
+        if not 2 <= len(centres) <= vp.MAX_SAMPLES:
+            raise ValueError("Updated VP Main length is out of bounds")
+        widths = len(centres), widths[1]
+        version, resource, rows = expected[0]
+        expected[0] = version, resource, [(head, widths[0]) for head, _ in rows]
     if installed_reference:
         # Some installed clocks stop before the last 5 m lookup point. The
         # comparison uses only the common prefix. Never alter a package axis.
@@ -171,6 +184,10 @@ def _solve_vehicle(inputs, car, geometry, grids, *, cap, wing, pressure, options
         expected_counts=widths, aiac_source=aiac, **shared, **control)
     binary = vp.encode(result)
     checks = _check_expected(binary, expected, points, limiter, cap)
+    if original_main is not None:
+        if vp.encode(vp.decode(binary)) != binary:
+            raise ValueError("Updated VP failed binary round trip")
+        checks["input_samples"] = [len(block[2][0][1]) for block in source]
     if installed_reference:
         checks["input_alignment"] = dict(missing_markers=sorted(ids - template_ids),
             unaddressed_markers=sorted(template_ids - ids), observed_widths=[len(b[2][0][1]) for b in source],
@@ -227,6 +244,7 @@ class Job:
     strategy: object = None
     added_ids: frozenset[int] = frozenset()
     plot_data: bool = False
+    original_main: tuple | None = None
 
     def solve(self, key, *, include_strategy=True):
         data = self.inputs[key]
@@ -235,16 +253,19 @@ class Job:
         if self.conditions is not None:
             cap, controls, note = self.conditions.for_vehicle(data, car)
         solver = safety_brakes if car.package == SC else synthesize
+        axis = {"original_main": self.original_main} if self.original_main and car.package != SC else {}
         files, row = solver(data, car, self.geometry, self.grids, cap=cap,
                             wing=self.settings["wing"], pressure=self.settings["pressure"],
-                            options=controls, added_ids=self.added_ids)
+                            options=controls, added_ids=self.added_ids, **axis)
         row.update(note, vtf_sha256=self.sources.get(key))
         if self.plot_data and "vp_times" in files:
             before, after = vp.decode(data["VPTimes"]["data"][0]), vp.decode(files["vp_times"])
             count = len(after[0][2][0][1])
             axes = (model.vp_main_stations(self.geometry[0], self.grids[0], count),
                     self.grids[1]["stations_m"])
-            row["clock_view"] = clock_view(before, after, axes)
+            prior = (model.vp_main_stations(*self.original_main, len(before[0][2][0][1]))
+                     if self.original_main else None)
+            row["clock_view"] = clock_view(before, after, axes, source_main=prior)
         if include_strategy and self.strategy is not None and car.package != SC:
             extra, row["strategy"] = self.strategy.solve(key, files["vp_times"])
             files.update(extra)
@@ -257,7 +278,8 @@ class Job:
 
 def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=None,
             pressure=None, mode="geometry", complete_roster=False, strategy=False,
-            for_export=False, repair_pit=False, plot_data=False):
+            for_export=False, repair_pit=False, plot_data=False, optimize_line=False, progress=None,
+            expected_source=None):
     """Bind the complete calculation to one package, build and set of hardware inputs."""
     start = time.perf_counter()
     if mode not in ("geometry", "measured"):
@@ -265,6 +287,8 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
     measured = mode == "measured"
     if for_export and not (measured and complete_roster and strategy and wing is None and pressure is None):
         raise ValueError("Export requires the configured track setup and a full measured strategy")
+    if optimize_line and not for_export:
+        raise ValueError("OCP application requires the full export checks")
     if repair_pit and not for_export:
         raise ValueError("Pit repairs require the export preflight")
     if strategy and not measured:
@@ -309,6 +333,9 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
         return group in groups and (not team or car == team) and (group != SC or kind in SUFFIX)
 
     package = inspect(path, include=select, operations=measured)
+    if expected_source is not None and package.input_sha256 != expected_source.lower():
+        from ...files import ChangedSource
+        raise ChangedSource("The track package changed since validation. Open the source ZIP again.")
     preflight = None
     if for_export:
         from .layout_guards import validate
@@ -336,6 +363,15 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
     used = {k.split("/")[0] for k in inputs}
     if (not team or len(classes) == 1) and not base_groups <= used:
         raise ValueError("Missing selected class in package")
+    line = None
+    original_main = None
+    if optimize_line:
+        from . import line_application
+        original = package.roots["AISplineData"]
+        original_main = original, vd.sample_track_grid_5m(original)
+        line = line_application.optimize(package, game, target, build, preflight, progress=progress)
+        if progress:
+            progress(0, 0, "Building grids from the verified line")
     geometry = layout(package)
     parsed = time.perf_counter()
     requested = set(used)
@@ -375,8 +411,22 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
         report.update(layout=preflight, export_supported=True)
     if conditions:
         report["conditions"] = conditions.report
+    if line is not None:
+        physical = dict(sources, package=package.input_sha256, terrain=conditions.report["terrain"]["sha256"],
+                        database=conditions.report["database_sha256"])
+        if (any(physical.get(k) != v for k, v in line["inputs"].items())
+                or line["settings"]["wing"] != wing or line["settings"]["pressure"] != pressure):
+            raise ValueError("Package, handling or track conditions changed after OCP")
+        settings.update(optimized_line=line["geometry_sha256"], trajectory_policy=line["schema"])
+        report["trajectory"] = line
+        report["timing_s"]["trajectory"] = line["elapsed_s"]
+        if not line["contact"]["all_supported"]:
+            warnings.append("Unchanged sections retain surface warnings. Check the original track.")
+        flags = [name for name, value in line["after"]["checks"].items() if not value]
+        if flags:
+            warnings.append("Whole-lap targets outside bounds on input and output: " + ", ".join(flags))
     job = Job(package, build, inputs, geometry, grids, cars, sources, settings, conditions, report,
-              plot_data=plot_data)
+              plot_data=plot_data, original_main=original_main)
     if strategy:
         settings.update(strategy=True, complete_roster=complete_roster)
         job.strategy = Strategy(job)
@@ -398,6 +448,7 @@ def solve_all(job, *, output=None, progress=None, collect=None):
     if getattr(job, "plot_data", False):
         # A coverage correction can add brake markers between two full solves.
         report["plot"] = dict(route_view(job.geometry[0], job.grids[0]),
+                              length_m=float(job.grids[0]["length_m"]),
                               pit_points_m=job.grids[1]["points_xyz"].tolist(),
                               limiter_m=[float(f * job.grids[1]["length_m"]) for f in job.geometry[3]])
     with output_tree(output) as directory:

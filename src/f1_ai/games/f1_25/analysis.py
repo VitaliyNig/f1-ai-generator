@@ -69,7 +69,7 @@ def route_view(root, grid=None):
     return dict(points_m=(original if grid is None else grid["points_xyz"]).tolist(), brake_points=markers)
 
 
-def clock_view(before, after, axes):
+def clock_view(before, after, axes, *, source_main=None):
     """Use the same physical state for both clocks. Compute interval means in float64."""
     rows = before[0][2]
     choices = sorted((hd[5], i) for i, (hd, _) in enumerate(rows)
@@ -83,17 +83,20 @@ def clock_view(before, after, axes):
         old_header, old = before[block][2][index]
         new_header, new = after[block][2][index]
         axis = np.asarray(axes[block], dtype=float)
-        if old_header != header or new_header != header or len(old) != len(new) or len(old) != len(axis):
+        prior = np.asarray(source_main, dtype=float) if source_main is not None and block == 0 else axis
+        if old_header != header or new_header != header or len(old) != len(prior) or len(new) != len(axis):
             raise ValueError("Incompatible VP comparison")
         ds = np.diff(axis)
-        if not (np.isfinite(axis).all() and (ds > 0).all()):
+        if not (np.isfinite(axis).all() and (ds > 0).all() and np.isfinite(prior).all() and (np.diff(prior)>0).all()):
             raise ValueError("The VP comparison needs increasing distance")
         row = dict(stations_m=((axis[1:] + axis[:-1]) * .5).tolist())
+        if prior is not axis:
+            row["before_stations_m"] = ((prior[1:] + prior[:-1]) * .5).tolist()
         for label, clock in (("before", old), ("after", new)):
             dt = np.diff(np.asarray(clock, dtype=float))
             if not (np.isfinite(dt).all() and (dt > 0).all()):
                 raise ValueError("The VP comparison needs increasing timestamps")
-            row[label + "_mps"] = (ds / dt).tolist()
+            row[label + "_mps"] = ((np.diff(prior) if label=="before" else ds) / dt).tolist()
             row[label + "_s"] = float(clock[-1])
         row["delta_s"] = row["after_s"] - row["before_s"]
         view[name] = row

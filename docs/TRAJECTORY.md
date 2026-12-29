@@ -10,7 +10,7 @@ f1-ai trajectory $track --game $game --backend casadi --out radau.json --human
 f1-ai trajectory $track --game $game --transfer --refine-wing --out native.json --human
 ```
 
-Choose new report names. Exit 3 means the proposal was rejected. The complete JSON is still available on stdout or in the selected output file. `--human` shortens stdout only. Check `status`, `checks`, `warnings` and `solver` before using any lap estimate. An inconclusive check has no positive evidence. Review results are diagnostic only. The package exporter always uses the existing racing line.
+Choose new report names. Exit 3 means the proposal was rejected. The complete JSON is still available on stdout or in the selected output file. `--human` shortens stdout only. Check `status`, `checks`, `warnings` and `solver` before using any lap estimate. An inconclusive check has no positive evidence. Review results are diagnostic only. The original `export` command uses the existing racing line. Use [apply](APPLY.md) for a separate, jointly verified OCP and AI rebuild. It runs its own solver in the same transaction.
 
 ## Evidence required
 

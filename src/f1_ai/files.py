@@ -6,6 +6,10 @@ from pathlib import Path
 import tempfile
 
 
+class ChangedSource(ValueError):
+    """The preview and the requested calculation no longer refer to the same input."""
+
+
 def installation(game):
     """Treat the asset directory and its containing installation as one input."""
     root = Path(game).absolute()
@@ -26,6 +30,32 @@ def fresh_path(destination, *, game=None):
     if game is not None and path.is_relative_to(installation(game)):
         raise ValueError("Write results outside the game installation")
     return path
+
+
+def suggested_zip(package, game=None):
+    """Offer the first unused sibling, falling back to a user folder for protected inputs."""
+    source = Path(package).expanduser().resolve()
+    parent = source.parent
+    if (game and parent.is_relative_to(installation(game))) or not os.access(parent, os.W_OK):
+        home = Path.home()
+        parent = next(
+            (
+                p
+                for p in (home / "Documents", home / "Downloads", home)
+                if p.is_dir()
+                and os.access(p, os.W_OK)
+                and not (game and p.resolve().is_relative_to(installation(game)))
+            ),
+            None,
+        )
+        if parent is None:
+            raise ValueError("Choose a writable output directory outside the game")
+    for number in range(1, 10001):
+        tail = "" if number == 1 else f"_{number}"
+        candidate = parent / (source.stem[:160] + "_AI" + tail + ".zip")
+        if not candidate.exists() and not candidate.is_symlink():
+            return candidate
+    raise FileExistsError("Choose a new ZIP output filename")
 
 
 def preflight(args):

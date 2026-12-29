@@ -2,6 +2,8 @@
 
 Use an authorized local F1 25 track and the supported game build. The exporter works offline and never installs a mod or launches the game. Keep exports private. They may contain game resources, original third-party code and data from your installation. Inspect existing native extensions before use.
 
+Use [apply](APPLY.md) to optimize and apply the racing line before the full rebuild. This page describes `export`, which keeps the input main racing line and accepts individual repair flags.
+
 ## First run
 
 ```powershell

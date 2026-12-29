@@ -131,7 +131,9 @@ class Edits:
         review = self.profiles.check(job.package)
         if not review["passed"] and repair_zones:
             first = {k: v.get("vp") for k, v in report["vehicles"].items()}
-            edits = self.profiles.repair(job.package, review)
+            if progress:
+                progress(0, len(job.inputs), "Rechecking braking zones and recalculating the fleet")
+            edits = self.profiles.repair(job.package, review, new_line="optimized_line" in job.settings)
             report["layout"]["changes"].extend(edits)
             report["timing_s"]["first_solve"] = report["timing_s"]["solve"]
             # Controllers, route coordinates, clocks and all existing brake

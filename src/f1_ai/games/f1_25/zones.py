@@ -42,15 +42,20 @@ class Profiles:
             },
         )
 
-    def repair(self, package, report):
-        """Close a measured gap by moving adjacent bounds, never brake gates.
+    def repair(self, package, report, *, new_line=False):
+        """Close a measured gap by moving adjacent bounds.
 
-        Search at most two gates on either side. Require unchanged corner
+        Search at most two gates on either side. An applied OCP may also
+        require a single late brake to follow its apex. Require unchanged corner
         pairing, ch0 resolution and strict reduction of uncovered minima.
         A successful proposal must pass a second full fleet solve.
         """
         edits = _pit_annotations(package, report['problems'])
-        remaining = _missing(self.check(package) if edits else report)
+        report = self.check(package) if edits else report
+        if new_line:
+            anchors, report = _main_anchors(package, report, self.check)
+            edits.extend(anchors)
+        remaining = _missing(report)
         current = package
         for _ in range(8):
             if not remaining:
@@ -68,7 +73,7 @@ class Profiles:
             checked = []
             for delta, moves in sides:
                 try:
-                    candidate, changes = _move(root, moves)
+                    candidate, changes = _move(root, moves, new_line=new_line)
                     if before != _owner(candidate, seq, axis):
                         continue
                     test = replace(current, roots=dict(current.roots, AISplineData=candidate))
@@ -95,6 +100,88 @@ class Profiles:
         if edits:
             package.roots["AISplineData"] = current.roots["AISplineData"]
         return edits
+
+
+_LATE_BRAKE = "track apex without brake line before it"
+
+
+def _main_anchors(package, report, check):
+    """Correct an unambiguous late single brake after an explicit main-line change.
+
+    Keep the marker in its original basin, at most two gates upstream. Require a
+    measured VP demand and strict reduction of the complete set of problems.
+    """
+
+    def issues(info):
+        return {(v["kind"], v.get("route"), v.get("gate"), v.get("station_m")) for v in info["problems"]}
+
+    changes = []
+    for _ in range(8):
+        late = [r for r in report["problems"] if r["kind"] == _LATE_BRAKE]
+        if not late:
+            break
+        issue = late[0]
+        if (
+            issue.get("braking_kmh") is None
+            or not issue.get("needs_braking")
+            or not issue.get("covered_by_zone")
+            or issue.get("route") != "track"
+        ):
+            break
+        root = package.roots["AISplineData"]
+        routes, positions = guard.routes(root)
+        seq = routes["track"]
+        order = {gid: i for i, gid in enumerate(seq)}
+        where, length = guard.stations(positions(seq), True)
+        axis = np.r_[where, length]
+        groups = [
+            rows
+            for _, start, _, rows in brake_geometry.main_brake_basins(root, seq, axis)
+            if seq[start] == issue["zone_start_gate"]
+        ]
+        if len(groups) != 1 or len(groups[0]) != 1:
+            break
+        index, marker, _, _ = groups[0][0]
+        gate = seq[index % len(seq)]
+        offset = (index - order[issue["gate"]]) % len(seq)
+        if not 1 <= offset <= 2:
+            break
+        owner = _owner(root, seq, axis)
+        # Re-evaluate the exact native channel association after the move.
+        for steps in range(1, offset + 1):
+            target = seq[(index - steps) % len(seq)]
+            try:
+                candidate, moves = _move(root, [("brake_lines", gate, target)])
+                if (
+                    _owner(candidate, seq, axis) != owner
+                    or moves[0]["marker"] != marker
+                    or guard_side_ids(root) != guard_side_ids(candidate)
+                ):
+                    continue
+                test = replace(package, roots=dict(package.roots, AISplineData=candidate))
+                layout_guards.validate(test)
+                remaining = check(test)
+                if not issues(remaining) < issues(report) or any(
+                    r["kind"] == _LATE_BRAKE and r["gate"] == issue["gate"] for r in remaining["problems"]
+                ):
+                    continue
+            except (KeyError, ValueError, StopIteration):
+                continue
+            package.roots["AISplineData"] = candidate
+            changes.append(
+                dict(
+                    resource="AISplineData",
+                    operation="main_brake",
+                    apex=issue["gate"],
+                    vp_drop_kmh=issue["braking_kmh"],
+                    **moves[0],
+                )
+            )
+            report = remaining
+            break
+        else:
+            break
+    return changes, report
 
 
 def guard_side_ids(root):
@@ -146,15 +233,43 @@ def _candidates(root, seq, order, idx):
             yield shift, moves
 
 
-def _move(root, moves):
+def _move(root, moves, *, new_line=False):
     result = copy.deepcopy(root)
     changes = []
     for name, old, new in moves:
         (node,) = (item for item in result.find(name) if int(item.get("gate_id")) == old)
-        if node.get("pair_id") is not None or any(x.get("pair_id") == str(old) for x in result.find(name)):
-            raise ValueError("Preserve paired corner anchors")
+        change = dict(channel=name, marker=int(node.get("id")), before=old, after=new)
+        peers = [x for x in result.find(name) if x.get("pair_id") == str(old)]
+        if node.get("pair_id") is not None or peers:
+            if (
+                not new_line
+                or name != "corner_start_lines"
+                or len(peers) != 1
+                or node.get("pair_id") != peers[0].get("gate_id")
+            ):
+                raise ValueError("Preserve paired corner anchors")
+            # A paired START is a cross-route reference by *gate*, not marker ID.
+            # Only the main marker can advance. The PIT control stays fixed.
+            routes, positions = guard.routes(result)
+            partner = int(node.get("pair_id"))
+            seq = routes["track"]
+            if (
+                old not in seq
+                or new not in seq
+                or partner in seq
+                or partner not in routes["pit"]
+                or old in routes["pit"]
+                or new in routes["pit"]
+                or not 1 <= (seq.index(old) - seq.index(new)) % len(seq) <= 2
+            ):
+                raise ValueError("Invalid paired START relocation")
+            a, b, c = positions([old, new, partner])
+            if np.linalg.norm(b - c) > np.linalg.norm(a - c):
+                raise ValueError("Paired corner anchors would move farther apart")
+            peers[0].set("pair_id", str(new))
+            change.update(fixed_pit_gate=partner, reciprocal_pair=[old, new])
         node.set("gate_id", str(new))
-        changes.append(dict(channel=name, marker=int(node.get("id")), before=old, after=new))
+        changes.append(change)
     return result, changes
 
 

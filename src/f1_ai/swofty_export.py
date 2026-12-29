@@ -141,6 +141,8 @@ def export(
     align_controllers=False,
     repair_zones=False,
     require_pit_clearance=False,
+    optimize_line=False,
+    expected_source=None,
     progress=None,
     plot_data=False,
 ):
@@ -160,20 +162,36 @@ def export(
     if progress:
         progress(0, 0, "Reading package and vehicle data")
     started = time.perf_counter()
-    job = native.prepare(
-        path,
-        game,
-        mode="measured",
-        strategy=True,
-        complete_roster=True,
-        for_export=True,
-        repair_pit=repair_pit,
-        plot_data=plot_data,
-    )
+    from .games.f1_25 import line_application
+
+    try:
+        job = native.prepare(
+            path,
+            game,
+            mode="measured",
+            strategy=True,
+            complete_roster=True,
+            for_export=True,
+            repair_pit=repair_pit,
+            plot_data=plot_data,
+            optimize_line=optimize_line,
+            expected_source=expected_source,
+            progress=progress,
+        )
+    except line_application.Rejected as refusal:
+        return dict(
+            status="Rejected",
+            export_supported=False,
+            export_blocked=str(refusal),
+            warnings=[str(refusal)],
+            trajectory=refusal.report,
+        )
     from .games.f1_25.pit_audit import check_export
 
     if not check_export(job, game, required=require_pit_clearance, progress=progress):
         return job.report
+    if progress:
+        progress(0, 0, "Checking the source archive and controller matrix")
     plan = export_plan.Edits(job)
     manifest = job.package.manifest
     erp = manifest["erp"]
@@ -193,9 +211,15 @@ def export(
                 )
             with archive.open(erp) as member:
                 plan.controllers(member, game, align_controllers)
+            if progress:
+                progress(0, len(job.inputs), "Preparing controllers and energy settings")
             settings = ers_plan.bind(job, game)
             report = plan.solve(repair_zones, progress)
             details = plan.finish()
+            if optimize_line:
+                details["trajectory_fragments"] = line_application.verify_payload(
+                    plan.resources, report["trajectory"]
+                )
             metadata, fuel = fuel_merge.merge(manifest, header, documents, report["fuel_plan"])
             report["race_distance"] = fuel_merge.donor_distance(
                 manifest, job.conditions.database, report["fuel_plan"]
@@ -229,6 +253,8 @@ def export(
         report["timing_s"]["verify"] = time.perf_counter() - then
         details.update(verification_only=destination is None)
         report.update(export=details, status="Passed")
+        if optimize_line:
+            report["trajectory"].update(applied=destination is not None, archive_readback=True)
         report["warnings"].append(
             "Existing embedded native modules are preserved as inert bytes. Review before installing."
         )
