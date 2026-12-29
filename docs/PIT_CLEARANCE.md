@@ -20,11 +20,27 @@ Use one supported Swofty track, its native AISplineData, TRN collision, TS volum
 | Check | Measurement | Passing condition |
 | --- | --- | --- |
 | Body | A rectangle extending 1.01 m on each side, 3.15 m forward and 2.55 m back with a single 0.30 m horizontal reserve | All 15 floor probes and the centre have support. No separating-axis test finds an intersecting wall or raised obstacle across the measured support range plus 0.05 to 1.20 m. |
-| Tyres | Full authored projections over toe and steer, with a grid step of at most 0.10 m | All required materials are present. Residual height span at most 0.05 m after detrending a grade of up to 16%. Neighbour steps are limited to that grade plus 0.0325 m. Numerical allowance 0.000001 m. |
+| Tyres | Full authored projections over toe and steer, with a grid step of at most 0.10 m | All required materials are present. Residual height span at most 0.05 m after detrending a grade of up to 16% or confirming [smooth banking](#smooth-banking). Neighbour steps are limited to that grade plus 0.0325 m. Numerical allowance 0.000001 m. |
 | Volumes | Three extruded bands per TS volume, each bounded by six planes and a spatial box | The body probes stay in the union of routes in all poses. The nominal centre stays inside pit volumes. |
 | Steering | Minimum planar radius over the continuous local cubics | At least the worst authored axle radius times 1.15 plus the selected half-width. A straight has no finite minimum radius. |
 
 A wheel-grid sample with no raw hit can be inferred only from eight hard hits on a 2 mm ring with a height span at most 5 mm. An existing hit keeps its material. The seam counter includes repeated poses, wheels and unique geometries. Model-based wheel centres can differ from the authored centres. The tests use static poses and cannot establish controller tracking accuracy, suspension contact, behaviour in traffic or in-game safety.
+
+## Paved pit surfaces
+
+F1 25 adapter 0.14.0 uses `pit-pavement/1` for PIT inspection, automatic fitting, readback and the strict export check. On a slope, the high end of a continuous paved road can intersect a horizontal box measured from the lowest floor ray. Earlier versions counted some of those overlaps as obstacles and rejected the same material under a tyre.
+
+- A tyre can use a paved runoff face (`DDT+`, `DDTC`, `DTAC` or `SDTE`) when a chain of full 3D edges connects it to a conventional hard surface. A shared point alone is insufficient. Every admitted face has a grade of at most 16%. The winning raw hit keeps its material. Unconnected faces and unknown surfaces keep the previous treatment.
+- The body calculation fits a local road plane to all 15 floor probes and the centre. Any missing support, grade above 16% or residual over 30 mm retains the original obstacle test. Only a connected paved triangle that remains below 30 mm above that plane throughout the relevant footprint can clear a previous cap hit. The full reserve and the centred car are tested separately.
+- A raised edge, void, tyre height step, wall, TrackSpace fault or steering violation can still block a strict export. Gate relocation retains the existing road-only projection check. The Main route, driving permissions, grip and pit speed are unchanged.
+
+The report records `settings.pavement`, the total connected mesh faces in `surface.connected_paving_faces` and the number of direct tyre-grid hits on those faces in `centred_paving_samples`. The latter includes repeated rays across wheels and distinct vehicle geometries. It is not a count of repaired positions. See [the validation protocol](../research/0006-pit-pavement.md) for limitations.
+
+## Smooth banking
+
+The usual tyre grid limits grade compensation to 16%. A continuous bank can exceed this across the width of a tyre. For a failed span on such a cross slope, `pit-bank/1` rechecks every grid point against an independent road plane. All 15 floor probes, the centre and the tyre grid need direct asphalt hits without seam inference. The plane must fit the body probes within 30 mm and the tyre within 15 mm. Longitudinal grade stays within 16%. The lateral unit vector must retain a horizontal component of at least 0.9. The original adjacent-step limit still applies in world coordinates, including on banked roads.
+
+The count `centred_banked_grids` records centred wheel grids that passed this additional physical check. A positive count does not certify the other wheels, the full footprint or the steering radius. Kerbs, holes and unknown surfaces cannot use the bank correction.
 
 ## Reading the result
 

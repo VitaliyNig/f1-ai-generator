@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.26 · Pit surface calibration
+
+- Recognize connected paved surfaces under tyres and check raised obstacles relative to the measured road slope in F1 25. Preserve source material identities, steering limits, pose coverage and the 30 cm reserve.
+- Distinguish continuous banking from a step using independent floor samples. Report where the calculation used connected pavement or banking. Adapter 0.14.0, core 0.4.0, API 1. See [Pit clearance](docs/PIT_CLEARANCE.md).
+
 ## 0.1.0-alpha.25 · Pit section explanations
 
 - Show the centred causes separately when a clearance margin triggers the first obstacle check. Keep overlapping counts visible and distinguish projected tyre support from body clearance.

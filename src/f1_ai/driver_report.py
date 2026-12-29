@@ -249,6 +249,17 @@ def pit_rows(data, tr):
             "Проверьте границы, покрытие и ограждения в редакторе. Генератор не переносит стены и боксы.",
             "Open Advanced tools and choose a section under Pit lane to zoom in. Check lane limits, surface and barriers "
             "in the editor. The generator leaves walls and pit boxes in place.")
+    if pit.get("centred_banked_grids", 0):
+        yield "muted", tr(
+            "Поперечный уклон под шинами подтверждён замерами под кузовом. "
+            "Резкие перепады высот проверены отдельно.",
+            "Floor measurements confirmed the banking under the tyres. Sharp height changes were checked separately.")
+    if pit.get("centred_paving_samples", 0):
+        yield "muted", tr(
+            "При проверке шин на линии учтены участки твёрдой обочины, соединённые с дорогой. "
+            "Проверки ступенек и препятствий сохранены.",
+            "Tyre checks on the line include paved runoff connected to the road. "
+            "Steps and raised obstacles are still checked.")
     tier = pit.get("settings", {}).get("tier", {})
     margin = f"{tier.get('total_lateral_m', 0.)*100:.0f}"
     yaw = f"{tier.get('total_yaw_deg', 0.):g}"

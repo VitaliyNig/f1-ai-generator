@@ -212,6 +212,21 @@ class Desktop(unittest.TestCase):
         row["on_line_causes"]["wall"] = 1
         self.assertIn("body box overlaps obstacle ×1", pit_causes(row, Words().choose))
 
+    def test_connected_pavement_note_requires_an_actual_tyre_sample(self):
+        from f1_ai.driver_report import pit_rows
+        from f1_ai.ui_text import Words
+
+        pit = dict(status="Passed", axis=dict(samples=7, axis_faults=dict(count=0)),
+                   curvature=dict(required_radius_m=14.), checks=dict(steering=True))
+        for lang, phrase in (("en", "paved runoff"), ("ru", "твёрдой обочины")):
+            for n in (0, 7):
+                pit["centred_paving_samples"] = n
+                pit["centred_banked_grids"] = n
+                lines = list(pit_rows(dict(pit_clearance=pit), Words(lang).choose))
+                self.assertEqual(any(phrase in text for _, text in lines), n > 0)
+                bank = "banking" if lang == "en" else "Поперечный уклон"
+                self.assertEqual(any(bank in text for _, text in lines), n > 0)
+
     def test_map_counts_keep_steering_independent_and_localize_distances(self):
         from f1_ai.driver_report import map_summary, pit_location
         from f1_ai.ui_text import Words
