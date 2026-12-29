@@ -6,7 +6,9 @@ Optimize a racing line, calculate three-dimensional speed profiles and rebuild t
 
 For an existing local Windows preview, verify the checksums in [Distribution](docs/DISTRIBUTION.md) and open `f1-ai.exe`. The [desktop guide](docs/DESKTOP.md) covers the offline workflow, plot controls and safe export. No Python installation is needed for this folder.
 
-Drop a track ZIP into the window. Check the detected game and output location, then press **Calculate and apply all**. The [guided workflow](docs/APPLY.md) requires the full local solver and verifies a new ZIP. The same action is available as `f1-ai.exe apply track.zip`. [Инструкция на русском](docs/START_RU.md).
+The app opens in English on first use. Select **RU** for Russian or **EN** to return to English. The app remembers your choice. [Инструкция на русском](docs/START_RU.md).
+
+Drop a track ZIP into the window. Check the detected game and output location, then press **Calculate and apply all**. The [guided workflow](docs/APPLY.md) requires the full local solver and verifies a new ZIP. The same action is available as `f1-ai.exe apply track.zip`.
 
 To run from source, use 64-bit Python 3.14 with Tk and a local checkout. In PowerShell, from the repository root, run
 

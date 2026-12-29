@@ -2,12 +2,12 @@
 
 Open the local Windows preview by starting `f1-ai.exe` without arguments. Keep its accompanying files together. For a Python installation, use `f1-ai-gui`, `f1-ai gui` or `python -m f1_ai.gui` in an environment with Tk. See the [installation and distribution notes](DISTRIBUTION.md) before sharing any build.
 
-Use **RU** or **EN** to change the language. This also selects the language for the next tools window. Only the language code is saved in the user's configuration folder. Raw JSON, game identifiers and file paths keep their original spelling.
+The first launch uses English on every system. Select **RU** for Russian or **EN** to return to English. Your choice applies to the home screen, reports and the next tools window. The app saves only the language code in your configuration folder and keeps your choice across updates. If it cannot read a valid preference, it opens in English. Raw JSON, game identifiers and file paths keep their original spelling.
 
 ## First run
 
 1. Drop a single Swofty track ZIP onto the window or the Windows executable, or select **Choose ZIP**. Ctrl+O opens a file. Ctrl+V accepts a copied path. You can also use `f1-ai gui track.zip`. Opening a package validates it and displays the map. This does not start a full rebuild.
-2. Check **Game**. A single compatible F1 25 installation is selected automatically. For multiple results choose one from the menu. If none are available, browse to the folder containing `F1_25.exe` or retry discovery. No file is started. Only Steam 1.27 with the required data is supported. Use **RU** or **EN** to switch the home screen and report language.
+2. Check **Game**. A single compatible F1 25 installation is selected automatically. For multiple results choose one from the menu. If none are available, browse to the folder containing `F1_25.exe` or retry discovery. No file is started. Only Steam 1.27 with the required data is supported.
 3. Review **New ZIP**. The first unused `_AI.zip` name is suggested. **Change** lets you choose a new file elsewhere. Select **Calculate and apply all** or press Ctrl+Enter. Allow several minutes. Escape or **Cancel** requests a stop at the next safe point. The final publication step is protected from interruption.
 4. Use **Show ZIP in folder** to locate the copy and **View report** to review changes and warnings. Ctrl+S writes the private JSON. The new ZIP is kept separate from the input. It is never installed. If a check blocks the operation, open **Details** for the reason. Use **Start over** for a different track.
 

@@ -1,7 +1,6 @@
 """Guided, local desktop workflow. One process owns the entire apply transaction."""
 
 from dataclasses import asdict
-import locale
 import os
 from pathlib import Path
 import queue
@@ -17,47 +16,7 @@ from .catalog import GAMES, operation
 from .files import fresh_path, suggested_zip
 from .home_view import Dashboard
 from .jobs import write_report
-from .ui_text import Words
-
-
-def _language_file():
-    folder = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_CONFIG_HOME")
-    base = Path(folder) if folder else Path.home() / ".config"
-    return base / "F1 AI Generator" / "language.txt"
-
-
-def remember_language(lang):
-    """Persist only an explicitly chosen display language, never paths or job contents."""
-    if lang not in ("ru", "en"):
-        raise ValueError("Unknown desktop language")
-    try:
-        path = _language_file()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.is_symlink() and not path.parent.is_symlink() and not path.parent.is_junction():
-            path.write_text(lang, encoding="ascii")
-    except OSError:
-        # A read-only profile still allows changing language for the current session.
-        pass
-
-
-def language():
-    try:
-        with _language_file().open("rb") as stream:
-            preferred = stream.read(3)
-        if preferred in (b"ru", b"en"):
-            return preferred.decode("ascii")
-    except OSError:
-        pass
-    try:
-        lang = locale.getlocale()[0] or ""
-        if sys.platform == "win32":
-            import ctypes
-
-            if ctypes.windll.kernel32.GetUserDefaultLangID() & 1023 == 25:
-                return "ru"
-        return "ru" if lang.lower().startswith(("ru", "russian")) else "en"
-    except (ValueError, OSError):
-        return "en"
+from .ui_text import Words, language, remember_language
 
 
 def _stage(event):

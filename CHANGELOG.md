@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.22 · English by default
+
+- Start in English regardless of the operating system language. Keep an existing preference for English or Russian across updates.
+- Check the first screen and both language switches in the bundled desktop test. Calculation and export behavior are unchanged.
+
 ## 0.1.0-alpha.21 · Interactive result review
 
 - Open the saved or blocked result in a dedicated view. Inspect pit sections by distance from entry. Review clearance and steering independently.

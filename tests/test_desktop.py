@@ -3,6 +3,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from f1_ai import cli, desktop, review
 from f1_ai.catalog import GAMES
@@ -215,6 +216,28 @@ class Desktop(unittest.TestCase):
         self.assertEqual(pit_location(dict(at_m=150.8), en.choose), "151 m")
         self.assertEqual(pit_location(dict(start_m=40.6, end_m=51.2), ru.choose), "41–51 м")
         self.assertEqual(pit_location(dict(segments=(3, 3)), en.choose), "Segment 3")
+
+    def test_first_run_uses_english_and_only_explicit_language_choices_persist(self):
+        from f1_ai.ui_text import language, remember_language
+
+        root = self.base["game"]
+        preference = root / "F1 AI Generator" / "language.txt"
+        with (
+            patch.dict("os.environ", LOCALAPPDATA=str(root), XDG_CONFIG_HOME=str(root)),
+            patch("locale.getlocale", return_value=("ru_RU", "UTF-8")),
+        ):
+            self.assertEqual(language(), "en")
+            self.assertFalse(preference.exists())
+            for value in ("ru", "en"):
+                remember_language(value)
+                self.assertEqual(preference.read_bytes(), value.encode("ascii"))
+                self.assertEqual(language(), value)
+            with self.assertRaises(ValueError):
+                remember_language("unknown")
+            for invalid in (b"", b"ru!", b"uk", b"\xff\xfe"):
+                preference.write_bytes(invalid)
+                self.assertEqual(language(), "en")
+                self.assertEqual(preference.read_bytes(), invalid)
 
     def test_driver_settings_and_locale_do_not_change_cli_identifiers(self):
         from f1_ai.ui_text import Words

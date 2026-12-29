@@ -25,9 +25,14 @@ def check_home(parent):
             raise RuntimeError("The desktop cannot receive ZIP drops")
         screen.geometry("900x600")
         screen.update()
-        app.lang = "ru"
-        app.draw()
         button = app.view.buttons["start"]
+        if app.lang != "en" or button.cget("text") != "Calculate and apply all":
+            raise RuntimeError("The first launch must open in English")
+        if app.view.buttons["language"].cget("text") != "RU":
+            raise RuntimeError("The first launch must offer Russian")
+        app.view.buttons["language"].invoke()
+        if language() != "ru" or app.view.buttons["language"].cget("text") != "EN":
+            raise RuntimeError("The Russian preference was not saved")
         if (
             button.cget("text")
             != "\u0420\u0430\u0441\u0441\u0447\u0438\u0442\u0430\u0442\u044c \u0438 \u043f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c \u0432\u0441\u0451"
@@ -92,7 +97,7 @@ def check_home(parent):
             app.view.buttons["new"].invoke()
             if app.ready or app.package is not None or not app.game or app.report:
                 raise RuntimeError("Start over did not keep just the installation")
-        return {"drop": app.drops, "languages": 2}
+        return {"drop": app.drops, "languages": 2, "first_run": "en"}
     finally:
         app.close()
 

@@ -4,6 +4,8 @@ Keep CLI choices, machine identifiers, paths and original JSON values intact.
 """
 
 from dataclasses import replace
+import os
+from pathlib import Path
 import re
 
 from .ui_ru import RU
@@ -16,6 +18,38 @@ CAPABILITIES = {
     "export": "экспорт", "trajectory": "траектория", "native_reference": "эталоны",
     "pit_clearance": "габариты пит-лейна",
 }
+
+
+def _language_file():
+    folder = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_CONFIG_HOME")
+    base = Path(folder) if folder else Path.home() / ".config"
+    return base / "F1 AI Generator" / "language.txt"
+
+
+def remember_language(lang):
+    """Persist only an explicitly chosen display language, never paths or job contents."""
+    if lang not in ("ru", "en"):
+        raise ValueError("Unknown desktop language")
+    try:
+        path = _language_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.is_symlink() and not path.parent.is_symlink() and not path.parent.is_junction():
+            path.write_text(lang, encoding="ascii")
+    except OSError:
+        # A read-only profile still allows changing language for the current session.
+        pass
+
+
+def language():
+    """Start in English on every system unless the user selected a language."""
+    try:
+        with _language_file().open("rb") as stream:
+            preferred = stream.read(3)
+        if preferred in (b"ru", b"en"):
+            return preferred.decode("ascii")
+    except OSError:
+        pass
+    return "en"
 
 
 class Words:
