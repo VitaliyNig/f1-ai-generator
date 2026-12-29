@@ -30,6 +30,7 @@ from .charts import (
 from .cli import load
 from .files import fresh_path
 from .jobs import diagnostic, write_report
+from .history import History
 from .ui_text import Words
 from .ui_review import translated_rows
 from .result_panel import ResultPanel
@@ -232,7 +233,9 @@ def vehicle_names(keys, words):
 
 
 class Window:
-    def __init__(self, root, *, lang="en", guided=None):
+    def __init__(self, root, *, lang="en", guided=None, history=None):
+        self.history = history or History()
+        self.active_log = None
         self.guided = guided
         self.guided_game = None
         self.panel = None
@@ -274,6 +277,7 @@ class Window:
         self.inputs["game"].trace_add("write", self._forget_game)
         self.inputs["report"].trace_add("write", self._telemetry_choices)
         self.change_mode()
+        root.bind("<Control-l>", lambda _: self.show_log())
         root.bind("<Control-o>", lambda e: self.open_track())
         root.bind("<Control-Return>", lambda e: self.start())
         root.bind("<Escape>", lambda e: self.cancel())
@@ -503,14 +507,19 @@ class Window:
         ttk.Button(links, text=self.t("Run benchmark"), command=lambda: self.start("benchmark")).pack(side="left", padx=5)
         self.welcome.grid(row=1, column=0, sticky="nsew")
 
+    def show_log(self):
+        return self.history.show(self.root, self.t.ru)
+
     def _footer(self):
         footer = box(self.root, PANEL, padx=17, pady=8)
         footer.grid(row=4, column=0, sticky="ew")
+        self.log_button = ttk.Button(footer, text=self.t.choose("Журнал", "Run log"), command=self.show_log)
+        self.log_button.pack(side="right", padx=(8, 0))
         self.badge = self._label(footer, "READY", fg=ACCENT, font=LABEL_FONT)
         self.badge.pack(side="left", padx=(0, 14))
         self.message = self._label(footer, "", textvariable=self.status, fg=TEXT)
         self.message.pack(side="left", fill="x", expand=True)
-        footer.bind("<Configure>", lambda e: self.message.configure(wraplength=max(500, e.width - 205)))
+        footer.bind("<Configure>", lambda e: self.message.configure(wraplength=max(340, e.width - 310)))
         self.progress = ttk.Progressbar(self.root, mode="determinate", maximum=100, value=0)
         self.progress.grid(row=3, column=0, sticky="ew")
 
@@ -877,6 +886,7 @@ class Window:
         if forced == "detect" and not self.inputs["game"].get() and not self.choose("game"):
             return
         operation = forced or self.operation
+        fields = {}
         try:
             if operation == "detect":
                 fields = dict(game=self.inputs["game"].get().strip(), game_id=self.game_id.get())
@@ -885,9 +895,11 @@ class Window:
             args = desktop.command(operation, fields, build=self.build)
             self.job = desktop.ChildJob(args)
         except (ValueError, KeyError, OSError) as exc:
+            self.history.problem(operation, "setup", exc, package=fields.get("package"), game=fields.get("game"))
             self.notify("CHECK INPUT", exc, ORANGE)
             return
         self.latest_game = fields.get("game") or None
+        self.active_log = self.history.begin(operation, package=fields.get("package"), game=self.latest_game)
         self.active_op = operation
         self._active(True)
         self.welcome.grid_remove()
@@ -915,6 +927,7 @@ class Window:
                 return
             if entry.get("event") != "progress":
                 continue
+            self.history.progress(self.active_log, entry)
             count, total = entry["done"], entry["total"]
             if total:
                 self.progress.stop()
@@ -927,11 +940,9 @@ class Window:
 
     def finish(self, result):
         data = result.data
-        if result.code == 130:
-            self.notify("CANCELLED", "Calculation cancelled at the next safe checkpoint.", ORANGE)
-            if not self.report:
-                self.welcome.grid()
-            return
+        if self.active_log:
+            self.history.finish(self.active_log, data)
+            self.active_log = None
         self.report = data
         self.view_game = self.guided_game if result is self.guided else self.latest_game
         if info := review.build_info(data):
@@ -988,7 +999,9 @@ class Window:
             self.table.selection_set(children[0])
             self.table.see(children[0])
         self.show_vehicle()
-        if data.get("error"):
+        if result.code == 130:
+            self.notify("CANCELLED", "Calculation cancelled at the next safe checkpoint.", ORANGE)
+        elif data.get("error"):
             self.notify("FAILED", data["error"], RED)
         elif name == "export" and data.get("export_blocked"):
             self.notify("BLOCKED", data["export_blocked"], RED)

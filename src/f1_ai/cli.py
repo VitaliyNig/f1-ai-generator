@@ -1,6 +1,7 @@
 """Offline command-line interface. stdout is JSON unless --human is selected."""
 
 import argparse
+from datetime import datetime, timezone
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -12,6 +13,7 @@ from .api import DEFAULT_GAME
 from .core.models import DEFAULT_LATERAL, LAWS, LATERAL_IDS
 from .files import preflight
 from .jobs import Cancelled, JobLog, diagnostic, write_report
+from . import run_log
 
 
 def revision():
@@ -237,6 +239,7 @@ def parser(parser_class=argparse.ArgumentParser):
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--out", type=Path, help="Create a new JSON file")
     common.add_argument("--human", action="store_true", help="Print a concise summary")
+    common.add_argument("--log", type=Path, help="Save a private text run log (.txt or .log) after input checks")
     common.add_argument("--diagnostics", type=Path, help="Create a redacted diagnostic ZIP")
     common.add_argument("--progress", action="store_true", help="Write JSON progress events to stderr")
     common.add_argument("--cancel-file", type=Path, help="Stop at a checkpoint if this file appears")
@@ -520,6 +523,8 @@ def summary(data):
         small["fuel_plan"] = {k: plan[k] for k in ("kg_per_km", "database_generated", "reason") if k in plan}
     if "candidate_m" in data:
         small["candidate_points"] = len(data["candidate_m"])
+    if "run_log" in data:
+        small["run_log"] = {k: v for k, v in data["run_log"].items() if k != "timeline"}
     return small
 
 
@@ -534,7 +539,8 @@ def main(argv=None):
     try:
         args = parser(CommandParser).parse_args(argv)
     except UsageError as exc:
-        print(json.dumps(dict(status="Failed", error_type="UsageError", error=str(exc)[:300])), file=sys.stderr)
+        problem = dict(status="Failed", error_type="UsageError", error=str(exc)[:300])
+        print(json.dumps(run_log.attach(problem, stage="setup")), file=sys.stderr)
         return 2
     if args.command == "gui":
         from .gui import main as gui_main
@@ -543,20 +549,32 @@ def main(argv=None):
         return 0
     log = JobLog(stream=sys.stderr if args.progress else None, signal=args.cancel_file)
     meta = dict(
-        generator=__version__, revision=revision(), core=CORE_VERSION, api=API_VERSION, operation=args.command
+        generator=__version__, revision=revision(), core=CORE_VERSION, api=API_VERSION, operation=args.command,
+        recorded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
     checked = False
+    result = None
+    log_attempted = False
     try:
         if args.command == "apply":
             log.check()
+            log.stage = "game"
             _apply_paths(args)
+        log.stage = "paths"
+        if args.log and args.log.suffix.lower() not in (".log", ".txt"):
+            raise ValueError("Choose .txt or .log for the run log")
         preflight(args)
         checked = True
-        log(0, 0, "Starting " + args.command)
+        log(0, 0, "Starting " + args.command, stage=run_log.DEFAULTS.get(args.command, "analysis"))
         result = execute(args, progress=log)
         log(1, 1, "Complete")
         data = dict(result, **meta, elapsed_s=log.elapsed, events=log.events)
+        run_log.attach(data)
+        log.stage = "report"
         raw = write_report(args.out, data)
+        if args.log:
+            log_attempted = True
+            run_log.write_log(args.log, data)
         if args.diagnostics:
             diagnostic(args.diagnostics, data)
         print(json.dumps(summary(data), indent=2) if args.human else raw)
@@ -575,6 +593,22 @@ def main(argv=None):
         )
         if log.publishing:
             data["publication_started"] = True
+        if isinstance(exc, OSError):
+            data.update(errno=exc.errno, winerror=getattr(exc, "winerror", None))
+        partial = result if isinstance(result, dict) else log.partial
+        if isinstance(result, dict) and "export" in result:
+            data["export"] = result["export"]
+            if args.command == "apply":
+                data["zip_verified"] = run_log.applied(result)
+        for key in ("track", "warnings", "missing", "build", "pit_clearance", "race_distance"):
+            if key in partial:
+                data[key] = partial[key]
+        run_log.attach(data, stage=log.stage)
+        if checked and args.log and not cancelled and not log_attempted:
+            try:
+                run_log.write_log(args.log, data)
+            except (OSError, ValueError):
+                data["log_error"] = "Could not create the local run log"
         if checked and args.diagnostics and not cancelled:
             try:
                 diagnostic(args.diagnostics, data)

@@ -7,6 +7,7 @@ import time
 import zipfile
 
 from .files import new_file
+from . import run_log
 
 
 class Cancelled(InterruptedError):
@@ -22,6 +23,8 @@ class JobLog:
         self.signal = signal
         self.publishing = False
         self.events = []
+        self.stage = "setup"
+        self.partial = {}
 
     @property
     def elapsed(self):
@@ -32,18 +35,26 @@ class JobLog:
             if self.signal.exists() or self.signal.is_symlink():
                 raise Cancelled("Cancelled before publication")
 
-    def __call__(self, done, total, label):
+    def __call__(self, done, total, label, *, stage=None, vehicle=None):
         self.check()
+        if vehicle is None and "/" in label and self.stage in ("fleet", "ers", "corners", "setup", "analysis",
+                                                                "strategy", "brakes", "vp", "surface", "package", "write"):
+            if re.fullmatch(r"[a-z0-9_]+/[a-z0-9_]+", label):
+                stage, vehicle = "fleet", label
+        self.stage = stage or run_log.LABELS.get(label, self.stage)
         if label in ("Publishing verified fragments", "Publishing verified package"):
             self.publishing = True
         item = dict(
             event="progress",
+            stage=self.stage,
             elapsed_s=round(self.elapsed, 6),
             label=str(label)[:160],
             done=int(done),
             total=int(total),
             publishing=self.publishing,
         )
+        if vehicle:
+            item["vehicle"] = vehicle
         self.events.append(item)
         if self.stream is not None:
             try:
@@ -51,6 +62,17 @@ class JobLog:
             except (OSError, ValueError):
                 # Closing a log consumer must not change the result of a running job.
                 self.stream = None
+
+
+def checkpoint(progress, stage, *, vehicle=None, report=None):
+    """Extra checkpoints for the built-in logger. Preserve library callback signatures."""
+    if not isinstance(progress, JobLog):
+        return
+    if report is not None:
+        progress.partial = report
+    last = progress.events[-1] if vehicle and progress.events else {}
+    progress(last.get("done", 0), last.get("total", 0), vehicle or run_log.stage_name(stage),
+             stage=stage, vehicle=vehicle)
 
 
 def _number(value):
@@ -83,10 +105,13 @@ def shareable(data):
             "pit-audit",
             "qualifying",
         ),
-        "status": ("Passed", "Failed", "Rejected", "Review", "Inconclusive", "Cancelled"),
+        "status": ("Passed", "Failed", "Rejected", "Review", "Inconclusive", "Cancelled", "Running"),
         "error_type": (
             "Cancelled",
             "KeyboardInterrupt",
+            "ChangedSource",
+            "WorkerError",
+            "UsageError",
             "NotImplementedError",
             "ValueError",
             "FileExistsError",
@@ -179,6 +204,8 @@ def shareable(data):
             "verify",
         )
         info["timing_s"] = {k: timing[k] for k in allowed if _number(timing.get(k))}
+    if log := run_log.redacted(data.get("run_log")):
+        info["run_log"] = log
     return info
 
 
@@ -187,6 +214,16 @@ def diagnostic(path, data):
     info = shareable(data)
     human = ["F1 AI Generator | Offline diagnostic", ""]
     for field, value in info.items():
+        if field == "run_log":
+            if "stage" in value:
+                human.append("Last stage    " + run_log.stage_name(value["stage"]))
+            if "output" in value:
+                human.append(run_log.OUTPUT[value["output"]][0])
+            for row in value.get("issues", []):
+                human.append(f"[{row['level'].upper()}]  {run_log.stage_name(row['stage'])}  /  {row['code']}")
+                if action := run_log.ACTIONS[row["code"]][0]:
+                    human.append(action)
+            continue
         human.append(f"{field.replace('_', ' ').capitalize()}  {json.dumps(value, sort_keys=True)}")
     with new_file(path) as pending:
         with zipfile.ZipFile(pending, "x", zipfile.ZIP_DEFLATED) as archive:

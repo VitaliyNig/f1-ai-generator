@@ -169,6 +169,7 @@ def export(
         progress(0, 0, "Reading package and vehicle data")
     started = time.perf_counter()
     from .games.f1_25 import line_application
+    from .jobs import checkpoint
 
     try:
         job = native.prepare(
@@ -194,6 +195,7 @@ def export(
         )
     from .games.f1_25.pit_audit import check_export
 
+    checkpoint(progress, 'pit', report=job.report)
     if not check_export(job, game, required=require_pit_clearance, progress=progress, fit=fit_pit):
         return job.report
     if progress:
@@ -225,11 +227,13 @@ def export(
                 progress(0, len(job.inputs), "Preparing controllers and energy settings")
             settings = ers_plan.bind(job, game)
             report = plan.solve(repair_zones, progress)
+            checkpoint(progress, 'resources')
             details = plan.finish()
             if optimize_line:
                 details["trajectory_fragments"] = line_application.verify_payload(
                     plan.resources, report["trajectory"]
                 )
+            checkpoint(progress, "strategy")
             metadata, fuel = fuel_merge.merge(manifest, header, documents, report["fuel_plan"])
             report["race_distance"] = fuel_merge.donor_distance(
                 manifest, job.conditions.database, report["fuel_plan"]

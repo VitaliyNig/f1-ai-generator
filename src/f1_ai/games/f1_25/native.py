@@ -17,6 +17,7 @@ from .formats import parse_bxml
 from .layout_guards import profile_limiter
 from ...api import adapter
 from ...files import fresh_path, output_tree
+from ...jobs import checkpoint
 from ...swofty import inspect
 
 
@@ -112,16 +113,19 @@ def _source_ids(ids, added_ids):
 
 
 def synthesize(inputs, car, geometry, grids, *, cap, wing, pressure, options=None, added_ids=frozenset(),
-               original_main=None):
+               original_main=None, progress=None, vehicle=None):
     """Keep row widths except for an explicit, validated change of main geometry."""
     return _solve_vehicle(inputs, car, geometry, grids, cap=cap, wing=wing, pressure=pressure,
-                          options=options, added_ids=added_ids, installed_reference=False, original_main=original_main)
+                          options=options, added_ids=added_ids, installed_reference=False, original_main=original_main,
+                          progress=progress, vehicle=vehicle)
 
 
-def _solve_vehicle(inputs, car, geometry, grids, *, cap, wing, pressure, options, added_ids, installed_reference, original_main=None):
+def _solve_vehicle(inputs, car, geometry, grids, *, cap, wing, pressure, options, added_ids, installed_reference,
+                   original_main=None, progress=None, vehicle=None):
     """The offline installed-data benchmark independently constructs its full pit_1 axis."""
     ais, lines, points, limiter = geometry
     brake_data = inputs["AIBrakeSettings"]["data"]
+    checkpoint(progress, "vp", vehicle=vehicle)
     raw_vp, = inputs["VPTimes"]["data"]
     source = vp.decode(raw_vp)
     if vp.encode(source) != raw_vp:
@@ -138,6 +142,7 @@ def _solve_vehicle(inputs, car, geometry, grids, *, cap, wing, pressure, options
             or np.any((headers[:, 5] < 100.) | (headers[:, 5] > 5000.))
             or np.any((headers[:, 6] <= 0.) | (headers[:, 6] > 2.))):
         raise ValueError("Unsupported native VP axes")
+    checkpoint(progress, "brakes", vehicle=vehicle)
     schema = parse_bxml(brake_data[0])
     ids = {k for k, _ in lines}
     template_ids = _source_ids(ids, added_ids)
@@ -155,6 +160,7 @@ def _solve_vehicle(inputs, car, geometry, grids, *, cap, wing, pressure, options
         ais, lines, car, main_grid=grids[0], schema_root=schema, **shared, **control)
     check_brakes(root, ids, cap)
     fragments = bxml.checked_fragments(root, brake_data)
+    checkpoint(progress, "vp", vehicle=vehicle)
     widths = tuple(len(b[2][0][1]) for b in source)
     expected = roster(source)
     if original_main is not None:
@@ -245,6 +251,7 @@ class Job:
     added_ids: frozenset[int] = frozenset()
     plot_data: bool = False
     original_main: tuple | None = None
+    progress: object = None
 
     def solve(self, key, *, include_strategy=True):
         data = self.inputs[key]
@@ -254,6 +261,11 @@ class Job:
             cap, controls, note = self.conditions.for_vehicle(data, car)
         solver = safety_brakes if car.package == SC else synthesize
         axis = {"original_main": self.original_main} if self.original_main and car.package != SC else {}
+        if include_strategy:
+            if car.package == SC:
+                checkpoint(self.progress, "brakes", vehicle=key)
+            elif self.progress is not None:
+                axis.update(progress=self.progress, vehicle=key)
         files, row = solver(data, car, self.geometry, self.grids, cap=cap,
                             wing=self.settings["wing"], pressure=self.settings["pressure"],
                             options=controls, added_ids=self.added_ids, **axis)
@@ -267,6 +279,7 @@ class Job:
                      if self.original_main else None)
             row["clock_view"] = clock_view(before, after, axes, source_main=prior)
         if include_strategy and self.strategy is not None and car.package != SC:
+            checkpoint(self.progress, "strategy", vehicle=key)
             extra, row["strategy"] = self.strategy.solve(key, files["vp_times"])
             files.update(extra)
             for kind, (suffix, _, _) in TYPES.items():
@@ -318,6 +331,7 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
         raise ValueError("Measured mode uses each category's database limit. Omit --pit-limit-mps.")
     if complete_roster and (not measured or team or classes):
         raise ValueError("Use the complete roster in measured mode without class or team filters")
+    checkpoint(progress, "game")
     target = adapter("f1_25")
     build = target.detect(game)
     build.require("native_brakes")
@@ -352,6 +366,7 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
             raise ValueError(f"Unknown vehicle class in complete roster: {group}")
         return group in groups and (not team or car == team) and (group != SC or kind in SUFFIX)
 
+    checkpoint(progress, "package")
     package = inspect(path, include=select, operations=measured)
     if expected_source is not None and package.input_sha256 != expected_source.lower():
         from ...files import ChangedSource
@@ -360,7 +375,9 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
     if for_export:
         from .layout_guards import validate
         build.require("export")
+        checkpoint(progress, "layout")
         preflight = validate(package, repair=repair_pit)
+    checkpoint(progress, "package")
     code = package.manifest["track_code"]
     inputs = {}
     for rid, record in package.records.items():
@@ -387,17 +404,20 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
     original_main = None
     if optimize_line:
         from . import line_application
+        checkpoint(progress, "ocp")
         original = package.roots["AISplineData"]
         original_main = original, vd.sample_track_grid_5m(original)
         line = line_application.optimize(package, game, target, build, preflight, progress=progress)
         if progress:
             progress(0, 0, "Building grids from the verified line")
+    checkpoint(progress, "surface")
     geometry = layout(package)
     parsed = time.perf_counter()
     requested = set(used)
     if wing == "auto":
         requested.update(c+"_vehicle_package" for c in CLASSES)
     selected = [c for c in (*CLASSES, *AUXILIARY) if c+"_vehicle_package" in requested]
+    checkpoint(progress, "fleet")
     fleet = target.fleet(game, selected)
     bound = vd.peloton_for_track(fleet, code, for_manifest(package.manifest))
     cars = {group+"/"+car.car: car for group, group_cars in bound.items() for car in group_cars}
@@ -411,6 +431,7 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
                 ["Separate native fragments only. No package installation or race certification."])
     conditions = None
     if measured:
+        checkpoint(progress, "surface")
         conditions = prepare_conditions(package, game, geometry, used, bound, wing=wing, pressure=pressure)
         grids, wing, pressure = conditions.grids, conditions.wing, conditions.pressure
         if (wing != conditions.report["configured_wing"] or pressure != conditions.report["configured_pressure"]):
@@ -445,10 +466,12 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
         flags = [name for name, value in line["after"]["checks"].items() if not value]
         if flags:
             warnings.append("Whole-lap targets outside bounds on input and output: " + ", ".join(flags))
+    checkpoint(progress, "fleet", report=report)
     job = Job(package, build, inputs, geometry, grids, cars, sources, settings, conditions, report,
-              plot_data=plot_data, original_main=original_main)
+              plot_data=plot_data, original_main=original_main, progress=progress)
     if strategy:
         settings.update(strategy=True, complete_roster=complete_roster)
+        checkpoint(progress, "strategy", report=report)
         job.strategy = Strategy(job)
     return job
 
@@ -458,7 +481,7 @@ def generate(path, game, *, output=None, progress=None, **options):
         output = fresh_path(output, game=game)
     if progress:
         progress(0, 0, "Reading package and vehicle data")
-    return solve_all(prepare(path, game, **options), output=output, progress=progress)
+    return solve_all(prepare(path, game, progress=progress, **options), output=output, progress=progress)
 
 
 def solve_all(job, *, output=None, progress=None, collect=None):
@@ -482,6 +505,7 @@ def solve_all(job, *, output=None, progress=None, collect=None):
                 collect(key, artifacts, row)
             report["vehicles"][key] = row
             if directory is not None:
+                checkpoint(progress, "write", vehicle=key)
                 folder = directory / key
                 folder.mkdir(parents=True)
                 for suffix, data in artifacts.items():
@@ -491,6 +515,7 @@ def solve_all(job, *, output=None, progress=None, collect=None):
                     if digest(dest.read_bytes()) != row["artifacts"][suffix]:
                         raise ValueError("Native artifact readback failed")
         if job.strategy is not None:
+            checkpoint(progress, "strategy", report=report)
             report["fuel_plan"] = job.strategy.fuel_plan()
             if report["fuel_plan"]["database_generated"] and directory is not None:
                 plan = dict(ops=report["fuel_plan"]["operations"])

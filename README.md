@@ -10,6 +10,8 @@ The app opens in English on first use. Select **RU** for Russian or **EN** to re
 
 Drop a track ZIP into the window. Check the detected game and output location, then press **Calculate and apply all**. The [guided workflow](docs/APPLY.md) requires the full local solver and verifies a new ZIP. The same action is available as `f1-ai.exe apply track.zip`.
 
+Open **Run log** (Ctrl+L) to see where a calculation stopped and what to check next. A warning can accompany a verified ZIP. Check the output status at the top of the [run log](docs/DESKTOP.md#run-log) before retrying.
+
 To run from source, use 64-bit Python 3.14 with Tk and a local checkout. In PowerShell, from the repository root, run
 
 ```powershell

@@ -25,6 +25,20 @@ Choose **Advanced tools** or press F1 to see individual operations in the select
 4. Choose a calculation. **Speed profiles** is a useful first pass. Select one or more classes and optionally enter a native team ID. Leaving that field blank evaluates all matching teams. The active vehicle selector appears with the results.
 5. Press Ctrl+Enter to run. The job starts the same CLI used for automation. Long jobs show current stage and vehicle counts. Escape or **Cancel** requests a stop at the next safe checkpoint. Closing the window during a calculation waits for that checkpoint. Wait for the process to finish before moving files.
 
+## Run log
+
+Select **Run log** or press Ctrl+L on the home screen or in Advanced tools. The menu shows up to 12 recent runs, including validation and cancelled runs. Select an earlier run to compare results. The header shows the current or last stage and the elapsed time at the last update. A calculation can stay on one stage until the solver reaches its next checkpoint.
+
+| Filter | How to use it |
+| --- | --- |
+| Critical | Read the failed stage, reason and next step. A rejected calculation stops before export. A later report or disk error may leave a ZIP, so check the output status before retrying. |
+| Warnings | Review a finding that did not itself stop the job. Inspect any listed pit distances on the track. Strict clearance makes unresolved pit findings block export. |
+| Information | Follow the stage history, vehicle passes and cancellation notices. Times are offsets from the start. |
+
+For example, **PIT_BLOCKED** means strict clearance stopped the save. Read **PIT_CLEARANCE** for affected distances and causes, correct the source and rerun. The **All** view lists critical errors first. A successful offline check does not establish in-game behavior.
+
+History is cleared when you exit. **Save text log** saves the entire selected run, including technical details that may name private paths. **Save JSON** on a result saves the full local report. **Diagnostic ZIP** contains a restricted summary with stage and issue codes. Inspect both entries before sharing. The app sends nothing automatically.
+
 ## Calculations
 
 | Operation | Inputs and scope |

@@ -8,6 +8,7 @@ from .conditions import CONTROL
 from .formats import read_erp_selected
 from .erp_writer import Replacement
 from .strategy_job import TYPES
+from ...jobs import checkpoint
 
 CONTROLLERS = dict(CONTROL, AIBraking=("brpd", "AIBR"), AICruising=("crpd", "AICR"), AIThrottle=("thpd", "AITH"))
 ALLOWED = frozenset({"AISplineData", "TM"} | native.SUFFIX.keys() | TYPES.keys() | CONTROLLERS.keys())
@@ -190,6 +191,7 @@ class Edits:
         job = self.job
         job.settings["repair_zones"] = bool(repair_zones)
         report = native.solve_all(job, collect=self.collect, progress=progress)
+        checkpoint(progress, "corners")
         review = self.profiles.check(job.package)
         new_line = "optimized_line" in job.settings
         reserve = _entry_reserve(job, review, progress) if new_line and repair_zones else []
@@ -210,6 +212,7 @@ class Edits:
             (source,) = (r for r in job.package.records.values() if r["type"] == "AISplineData")
             add(self.resources, source, bxml.checked_fragments(job.geometry[0], source["data"]))
             report = native.solve_all(job, collect=self.collect, progress=progress)
+            checkpoint(progress, "corners")
             if first != {k: v.get("vp") for k, v in report["vehicles"].items()}:
                 raise ValueError("A zone-only correction changed VP clocks")
             review = self.profiles.check(job.package)

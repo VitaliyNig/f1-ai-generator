@@ -7,7 +7,7 @@ import time
 import tkinter as tk
 from tkinter import font as tkfont
 
-from . import __version__
+from . import __version__, run_log
 from .catalog import GAMES
 from .driver_report import pit_summary
 
@@ -231,6 +231,12 @@ class Dashboard:
             )
         self._text(85, 36, "F1 AI Generator", 21, INK, True)
         self._text(262, 38, "v" + __version__, 13, MUTED)
+        current = app.history.items[0]["data"] if app.history.items else {}
+        counts = current.get("run_log", {}).get("counts", {})
+        issues = counts.get("critical", 0) + counts.get("warning", 0)
+        shade = RED if counts.get("critical") else GOLD if issues else SOFT
+        self._button("log", 517, 17, 150, 38, self.tr("Журнал", "Run log") + (f"  ·  {issues}" if issues else ""),
+                     app.show_log, flat=BG, fg=shade, size=14, stroke=LINE)
         if not app.saved:
             self._button(
                 "settings", 679, 17, 142, 38, self.tr("Параметры", "Settings")
@@ -454,7 +460,9 @@ class Dashboard:
                 "failed": tr("Не удалось завершить расчёт.", "Could not complete the calculation."),
             }[issue]
             self._text(44, 558, text, 15, GOLD if issue == "cancel" else RED, True, limit=381)
-            if issue not in ("input", "cancel"):
+            if issue in ("input", "cancel"):
+                self._button("issue_log", 440, 541, 122, 34, tr("Журнал", "Run log"), app.show_log, flat=BG, fg=BLUE, size=14)
+            else:
                 self._button(
                     "details", 440, 541, 122, 34, tr("Подробнее", "Details"), app.details, flat=BG, fg=BLUE, size=14
                 )
@@ -703,8 +711,14 @@ class Dashboard:
             (tr("Сохранение ZIP", "Save the ZIP"),
              tr("Запись и проверка новой копии", "Write and verify a new copy")),
         ]
+        log = (app.report or {}).get("run_log", {})
+        failure = log.get("stage") if app.issue and log.get("counts", {}).get("critical") else None
+        stopped = run_log.STAGES.get(failure, (0,))[0]
         for i, (name, desc) in enumerate(rows):
             y = 428 + i * 51
+            failed = stopped == i + 1
+            if failed:
+                desc = tr("Остановлено · ", "Stopped · ") + run_log.stage_name(failure, app.lang == "ru")
             active = app.running == "apply" and i == app.step
             done = app.saved or (app.running == "apply" and i < app.step)
             warn = app.saved and (
@@ -721,21 +735,21 @@ class Dashboard:
                     645,
                     y,
                     14,
-                    "#432e24" if warn else DIM if active else FIELD,
-                    GOLD if warn else ACCENT if active else "#384b60",
+                    "#46252e" if failed else "#432e24" if warn else DIM if active else FIELD,
+                    RED if failed else GOLD if warn else ACCENT if active else "#384b60",
                     1.3,
                 )
                 self._text(
                     645,
                     y,
-                    "!" if warn else str(i + 1),
+                    "!" if failed or warn else str(i + 1),
                     14,
-                    GOLD if warn else ACCENT if active else SOFT,
+                    RED if failed else GOLD if warn else ACCENT if active else SOFT,
                     True,
                     "center",
                 )
-            self._text(675, y - 9, name, 16, ACCENT if active else INK, True)
-            self._text(675, y + 13, desc, 14, GOLD if warn else MUTED, limit=360)
+            self._text(675, y - 9, name, 16, RED if failed else ACCENT if active else INK, True)
+            self._text(675, y + 13, desc, 14, RED if failed else GOLD if warn else MUTED, limit=360)
         if app.running == "apply":
             self._text(1028, 390, f"{app.step + 1} / 5", 14, ACCENT, True, "e")
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.23 · Creator run log
+
+- Open **Run log** with Ctrl+L in either desktop view to follow the current stage and review up to 12 runs this session.
+- Show critical errors, warnings, actions, pit locations and the affected vehicle. Keep cancellations distinct from failures and flag uncertain ZIP publication.
+- Save private text with **Save text log** or `--log`. Include the structured `run_log` in CLI results and use only approved identifiers from it in the diagnostic ZIP.
+
 ## 0.1.0-alpha.22 · English by default
 
 - Start in English regardless of the operating system language. Keep an existing preference for English or Russian across updates.

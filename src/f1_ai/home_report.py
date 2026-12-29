@@ -1,6 +1,7 @@
 """Short local explanations for guided runs. Full fidelity stays in the CLI JSON."""
 
 import tkinter as tk
+from . import run_log
 from .driver_report import guidance_rows, pit_rows
 from .ui_text import Words
 from .home_view import ACCENT, BG, CARD, FIELD, GOLD, INK, MUTED, SOFT
@@ -10,6 +11,8 @@ def explanation(tr, issue, data):
     kind, detail = issue or ("", "")
     raw = detail or data.get("export_blocked") or data.get("error", "")
     lower = raw.casefold()
+    if kind == "cancel":
+        return tr("Расчёт отменён пользователем.", "Calculation cancelled by the user.")
     if "--keep-guidance" in lower or any(word in lower for word in ("drl", "driver guidance", "gear prompt")):
         return tr(
             "Не удалось безопасно обновить разметку подсказок. Откройте «Параметры», отключите обновление линии-помощника и передач, чтобы сохранить авторскую разметку, и повторите расчёт.",
@@ -91,6 +94,10 @@ def sections(app):
     data = app.report or {}
     words = Words(app.lang)
     if app.issue:
+        log = data.get("run_log", {})
+        if log.get("counts", {}).get("critical"):
+            yield "title", tr("Критическая ошибка    /    ", "Critical error    /    ") + run_log.stage_name(
+                log["stage"], words.ru)
         yield ("warning", explanation(tr, app.issue, data))
         if app.issue[1] and app.issue[1] != "Package blocked by --require-pit-clearance. No archive was created.":
             detail = words.detail(app.issue[1])
@@ -266,9 +273,15 @@ def show(app):
     dialog.minsize(510, 360)
     dialog.transient(app.root)
     dialog.bind("<Escape>", lambda _: dialog.destroy())
-    tk.Label(dialog, text=title, bg=BG, fg=INK, font=("Segoe UI Semibold", 16)).pack(
-        anchor="w", padx=24, pady=(20, 15)
-    )
+    def open_log():
+        dialog.destroy()
+        app.show_log()
+
+    heading = tk.Frame(dialog, bg=BG)
+    heading.pack(fill="x", padx=24, pady=(20, 15))
+    tk.Label(heading, text=title, bg=BG, fg=INK, font=("Segoe UI Semibold", 16)).pack(side="left")
+    tk.Button(heading, text=tr("Журнал", "Run log"), bg=FIELD, fg=INK, relief="flat",
+              padx=12, command=open_log, cursor="hand2", font=("Segoe UI Semibold", 10)).pack(side="right")
     bar = tk.Frame(dialog, bg=BG)
     bar.pack(side="bottom", fill="x", padx=24, pady=18)
 

@@ -69,7 +69,7 @@ def preflight(args):
         for item in getattr(args, field, ()):
             for path in item if isinstance(item, list) else (item,):
                 targets.add(path.resolve())
-    for field in ("out", "diagnostics", "destination", "directory"):
+    for field in ("out", "diagnostics", "destination", "directory", "log"):
         value = getattr(args, field, None)
         if value is None:
             continue

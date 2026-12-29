@@ -11,7 +11,8 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from . import desktop, drop
+from . import desktop, drop, run_log
+from .history import History
 from .catalog import GAMES, operation
 from .files import fresh_path, suggested_zip
 from .home_view import Dashboard
@@ -20,6 +21,12 @@ from .ui_text import Words, language, remember_language
 
 
 def _stage(event):
+    stage = event.get("stage")
+    # Fleet inputs, energy and surface data are also read during preparation.
+    # Only use unambiguous checkpoints to advance the five-step indicator.
+    if stage in ("pit", "pit_fit", "controls", "brakes", "vp", "corners", "guidance", "resources",
+                 "write", "verify", "publish"):
+        return run_log.STAGES[stage][0] - 1
     label = event.get("label", "")
     if label.startswith(("Writing verified", "Checking output", "Publishing verified", "Complete")):
         return 4
@@ -50,6 +57,8 @@ class Home:
     def __init__(self, root, package=None, *, scan=True):
         self.root = root
         self.lang = language()
+        self.history = History()
+        self.active_log = None
         self.fit_pit = self.guidance = True
         self.strict_pit = False
         self.game_id = next(iter(GAMES))
@@ -76,6 +85,7 @@ class Home:
         root.title("F1 AI Generator")
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.view = Dashboard(self)
+        root.bind("<Control-l>", lambda _: self.show_log())
         root.bind("<Control-o>", lambda _: self.select_package())
         root.bind("<Control-v>", lambda _: self.paste())
         root.bind("<Control-Return>", lambda _: self.start())
@@ -95,6 +105,12 @@ class Home:
 
     def tr(self, ru, en):
         return ru if self.lang == "ru" else en
+
+    def show_log(self):
+        return self.history.show(self.root, self.lang == "ru")
+
+    def _record_problem(self, action, stage, error):
+        self.history.problem(action, stage, error, package=self.package, game=self.game.root if self.game else None)
 
     def change_language(self):
         self.lang = "en" if self.lang == "ru" else "ru"
@@ -144,6 +160,12 @@ class Home:
         self.games = tuple(row for row in rows if row.compatible)
         self.game = self.games[0] if len(self.games) == 1 else None
         self.game_error = error or ("unsupported" if rows and not self.games else None)
+        if not self.games:
+            if error:
+                self._record_problem("discover", "game", error)
+            else:
+                item = self.history.begin("discover")
+                self.history.finish(item, dict(status="Review", installations=[]))
         self._suggest()
         self.draw()
 
@@ -244,6 +266,7 @@ class Home:
         except (OSError, ValueError) as error:
             self.output = None
             self.issue = ("path", str(error))
+            self._record_problem("apply", "paths", error)
 
     def select_package(self):
         if self.job or self.closing:
@@ -274,6 +297,7 @@ class Home:
                 return
             self.reset()
             self.issue = ("input", "")
+            self._record_problem("validate", "package", "Choose one Swofty track ZIP.")
             self.draw()
             return
         self.report = self.issue = self.preview = None
@@ -305,6 +329,7 @@ class Home:
             self.custom_output = True
             self.output = None
             self.issue = ("path", str(exc))
+            self._record_problem("apply", "paths", exc)
         self.draw()
 
     def _check_path(self, path):
@@ -323,6 +348,7 @@ class Home:
             self._check_path(self.output)
         except (OSError, ValueError) as error:
             self.issue = ("path", str(error))
+            self._record_problem("apply", "paths", error)
             self.draw()
             return
         self.run("apply")
@@ -343,8 +369,10 @@ class Home:
             self.job = desktop.ChildJob(args)
         except (OSError, ValueError) as error:
             self.issue = ("input" if action == "validate" else "start", str(error))
+            self._record_problem(action, "package" if action == "validate" else "setup", error)
             self.draw()
             return
+        self.active_log = self.history.begin(action, package=self.package, game=fields["game"])
         self.running = action
         self.started = time.monotonic()
         self.event = {}
@@ -370,6 +398,7 @@ class Home:
                 self._finish(action, entry)
                 break
             if entry.get("event") == "progress":
+                self.history.progress(self.active_log, entry)
                 if entry["label"].startswith("Rechecking braking"):
                     self.passes += 1
                 self.step = max(self.step, _stage(entry))
@@ -381,7 +410,10 @@ class Home:
     def _finish(self, action, result):
         data = result.data
         self.issue = None
+        item = self.active_log or self.history.begin(action, package=self.package, game=self.game.root if self.game else None)
+        self.active_log = None
         if result.code == 130:
+            self.report = data
             if action == "validate":
                 self.package = self.output = None
             self.issue = ("cancel", "")
@@ -411,6 +443,10 @@ class Home:
                 present = False
             if not self.saved or not present:
                 self.issue = ("missing", "")
+                data = dict(data, status="Failed", operation=action, output_uncertain=True,
+                            error="Could not confirm the output file and its verification records.")
+                self.report = run_log.attach(data, stage="verify")
+        self.history.finish(item, data)
         self.draw()
 
     def cancel(self):
@@ -461,7 +497,7 @@ class Home:
         guided = None
         if self.saved or (self.report and self.report.get("pit_clearance") and self.report.get("plot")):
             guided = desktop.Result(0 if self.saved else 3, self.report)
-        app = self.tools = Window(dialog, lang=self.lang, guided=guided)
+        app = self.tools = Window(dialog, lang=self.lang, guided=guided, history=self.history)
         dialog.title(self.tr("Инструменты", "Tools") + "  ·  F1 AI Generator")
         if self.game:
             app.inputs["game"].set(str(self.game.root))
@@ -506,6 +542,11 @@ class Home:
         try:
             if not self.output.is_file():
                 self.issue = ("missing", "")
+                data = dict(self.report, status="Failed", operation="apply", output_uncertain=True,
+                            error="The previously saved ZIP could not be found.")
+                self.report = run_log.attach(data, stage="verify")
+                item = self.history.begin("apply", package=self.package, game=self.game.root if self.game else None)
+                self.history.finish(item, data)
                 self.draw()
                 return
             if os.name == "nt":

@@ -113,6 +113,7 @@ def _strategy(path, game, *, mode="measured", strategy=True, **options):
 
 def _package(game, op, package_path, *, directory=None, classes=None, plot_data=False, progress=None, **options):
     from ...swofty import inspect
+    from ...jobs import checkpoint
     from .analysis import candidate, main_grid, profiles, route_view
 
     start = time.perf_counter()
@@ -129,6 +130,7 @@ def _package(game, op, package_path, *, directory=None, classes=None, plot_data=
                 result["warnings"] = ["Cannot plot this route. Run validate for the first geometry error."]
         return result
     if op == "validate":
+        checkpoint(progress, "layout", report=result)
         grid = main_grid(package)
         if plot_data:
             result["plot"] = route_view(package.roots["AISplineData"], grid)
@@ -139,10 +141,12 @@ def _package(game, op, package_path, *, directory=None, classes=None, plot_data=
         )
         return result
     if op == "optimize":
+        checkpoint(progress, "ocp")
         result.update(candidate(package))
         return result
     if op != "profiles":
         raise ValueError(f"Unknown package action {op}")
+    checkpoint(progress, "game", report=result)
     build = game.detect(directory)
     build.require("profiles")
     start = time.perf_counter()

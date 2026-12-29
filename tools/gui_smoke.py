@@ -25,12 +25,30 @@ def check_home(parent):
             raise RuntimeError("The desktop cannot receive ZIP drops")
         screen.geometry("900x600")
         screen.update()
+        app.view.buttons["log"].invoke()
+        log = app.history.window
+        log.dialog.attributes("-alpha", 0.0)
+        if log.save_text.cget("state") != "disabled":
+            raise RuntimeError("Cannot export an empty log")
+        log.dialog.destroy()
         button = app.view.buttons["start"]
         if app.lang != "en" or button.cget("text") != "Calculate and apply all":
             raise RuntimeError("The first launch must open in English")
         if app.view.buttons["language"].cget("text") != "RU":
             raise RuntimeError("The first launch must offer Russian")
         app.view.buttons["language"].invoke()
+        app.history.problem("validate", "layout", ValueError("Synthetic gate"))
+        app.view.buttons["log"].invoke()
+        log = app.history.window
+        log.dialog.attributes("-alpha", 0.0)
+        log.filters["critical"].invoke()
+        screen.update()
+        if "ROUTES" not in log.text.get("1.0", "end") or not log.ru:
+            raise RuntimeError("Localised error detail is missing")
+        log.filters["warning"].invoke()
+        if "ROUTES" in log.text.get("1.0", "end"):
+            raise RuntimeError("Severity filter did not hide the error")
+        log.dialog.destroy()
         if language() != "ru" or app.view.buttons["language"].cget("text") != "EN":
             raise RuntimeError("The Russian preference was not saved")
         if (
@@ -57,6 +75,14 @@ def check_home(parent):
             if not app.ready or app.output.name != "track_AI.zip":
                 raise RuntimeError("Cannot start the guided calculation")
             app._finish("apply", desktop.Result(130, {"status": "Cancelled"}))
+            log = app.show_log()
+            log.dialog.attributes("-alpha", 0.0)
+            if "CANCELLED" not in log.text.get("1.0", "end"):
+                raise RuntimeError("Cancelled run was lost")
+            log.menu.invoke(1)
+            if log.current["data"]["operation"] != "validate":
+                raise RuntimeError("Could not open the preceding check")
+            log.dialog.destroy()
             if app.saved or app.output.exists() or not app.ready:
                 raise RuntimeError("Cancellation changed output or prevented a retry")
             app._finish("apply", desktop.Result(2, dict(status="Failed", error_type="ChangedSource")))
@@ -189,6 +215,12 @@ def check():
                 app.cancel()
                 raise RuntimeError("The desktop CLI check timed out")
             time.sleep(0.025)
+        app.show_log()
+        log = app.history.window
+        log.dialog.attributes("-alpha", 0.0)
+        if log.current["data"]["status"] != "Passed" or not log.text.get("1.0", "end").strip():
+            raise RuntimeError("Missing advanced desktop history")
+        log.dialog.destroy()
         data = app.report or {}
         if (
             errors
