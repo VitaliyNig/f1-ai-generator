@@ -68,7 +68,7 @@ def build(work, output):
     (work / "dependencies.json").write_bytes(files["dependencies.json"])
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     subprocess.run([compiler, "/nologo", "/target:exe", "/platform:x64", "/optimize+", "/debug-",
-                    "/codepage:65001", "/out:"+EXE, "/resource:inventory.txt,inventory",
+                    "/warnaserror+", "/codepage:65001", "/out:"+EXE, "/resource:inventory.txt,inventory",
                     "/resource:dependencies.json,dependencies", "/r:System.IO.Compression.FileSystem.dll",
                     "/r:System.Web.Extensions.dll", "/r:System.Windows.Forms.dll", "Launcher.cs"],
                    cwd=work, check=True)

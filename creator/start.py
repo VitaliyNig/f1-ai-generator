@@ -3,6 +3,7 @@ from pathlib import Path
 import csv
 import json
 import os
+import re
 import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -25,8 +26,17 @@ class Creator:
         self.root, self.ru, self.path, self.result = root, False, SAMPLE, None
         root.title("Racing AI Creator   /   Beta 1")
         root.configure(bg=BG)
-        root.minsize(760, 550)
-        root.geometry("940x640")
+        left, top, right, bottom = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+        if os.name == "nt":
+            import ctypes
+            from ctypes.wintypes import RECT
+            area = RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(area), 0):
+                left, top, right, bottom = area.left, area.top, area.right, area.bottom
+        scale = max(1., root.winfo_fpixels("1i")/96)
+        w, h = min(int(940*scale), right-left-24), min(int(640*scale), bottom-top-64)
+        root.minsize(min(w, int(760*scale)), min(h, int(550*scale)))
+        root.geometry(f"{w}x{h}+{left+(right-left-w)//2}+{top+(bottom-top-h-40)//2}")
         root.option_add("*Font", "{Segoe UI} 10")
         self.grip = tk.StringVar(value="1.0")
         self.render()
@@ -34,6 +44,34 @@ class Creator:
 
     def tr(self, english, russian):
         return russian if self.ru else english
+
+    def local(self, message):
+        if not self.ru:
+            return str(message)
+        translations = {
+            "CSV exceeds 8 MiB": "Размер CSV превышает 8 МиБ",
+            "CSV must start with x,y,z (metres, Y up)": "Первая строка должна быть x,y,z. Метры, Y вверх.",
+            "Use 24 to 50000 distinct stations along the closed line": "Нужно от 24 до 50 000 точек замкнутой линии.",
+            "Closing gap exceeds four median steps. Supply one complete lap": "Слишком большой разрыв на замыкании. Загрузите один полный круг.",
+            "Speed solver failed the periodic convergence check": "Не удалось согласовать скорость в начале и конце круга.",
+            "Repeated end point removed": "Удалён повтор первой точки в конце круга.",
+            "Coarse sampling. Add points on bends": "Редкая сетка. Добавьте точки в поворотах.",
+            "Reached model ceiling of 140 m/s": "Достигнут предел модели в 140 м/с.",
+            "Choose a new ZIP file": "Выберите новый файл с расширением ZIP.",
+            "ZIP integrity check failed": "Не удалось проверить целостность ZIP.",
+        }
+        if isinstance(message, UnicodeDecodeError):
+            return "Сохраните CSV в кодировке UTF-8."
+        for prefix, translated in (
+            ("Check spacing", "Проверьте шаг от 0,05 до 25 м и уклон до 50% после точки"),
+            ("Invalid coordinate", "Проверьте координаты точки"),
+            ("Turn exceeds", "Поворот больше 90°. Проверьте порядок точек возле точки"),
+        ):
+            if str(message).startswith(prefix):
+                return translated + " " + re.findall(r"point (\d+)", str(message))[0]
+        if str(message).startswith("CSV line "):
+            return "Нужно три числа в строке " + str(message).split()[2] + ". До 50 000 точек."
+        return translations.get(str(message), str(message))
 
     def toggle(self):
         self.ru = not self.ru
@@ -95,7 +133,7 @@ class Creator:
             with path.open("rb") as stream:
                 preview = analyse(stream.read(LIMIT+1), float(self.grip.get()))
         except (OSError, ValueError, csv.Error) as e:
-            messagebox.showerror(self.tr("CSV analysis failed", "Ошибка анализа CSV"), str(e))
+            messagebox.showerror(self.tr("CSV analysis failed", "Ошибка анализа CSV"), self.local(e))
             if self.result:
                 self.grip.set(str(self.result[0]["grip"]))
             return
@@ -112,7 +150,7 @@ class Creator:
         except FileExistsError:
             messagebox.showerror("ZIP", self.tr("Choose a new filename", "Выберите новое имя файла"))
         except (OSError, ValueError, csv.Error) as e:
-            messagebox.showerror(self.tr("Export failed", "Ошибка экспорта"), str(e))
+            messagebox.showerror(self.tr("Export failed", "Ошибка экспорта"), self.local(e))
         else:
             self.draw()
             messagebox.showinfo(self.tr("Saved", "Готово"), name + "\n\nprofile.csv   +   report.json")
@@ -132,7 +170,7 @@ class Creator:
                                 + tr("Slowdowns", "Замедления") + f"  {r['deceleration_zones']}"))
         msg = tr("Move over the speed trace to inspect a point. Coral marks deceleration above 1 m/s².",
                  "Наведите на график скорости, чтобы найти точку. Коралловым выделено замедление свыше 1 м/с².")
-        self.tip.config(text=" • ".join(r["warnings"]) or msg, fg=CORAL if r["warnings"] else SOFT)
+        self.tip.config(text=" • ".join(map(self.local, r["warnings"])) or msg, fg=CORAL if r["warnings"] else SOFT)
         x, z = data[:, 1], data[:, 3]
         scale = min((w-94)/max(np.ptp(x), 1e-6), (0.62*h-54)/max(np.ptp(z), 1e-6))
         self.px = w/2 + (x-(x.max()+x.min())/2)*scale
@@ -142,6 +180,7 @@ class Creator:
         c.create_text(20, 17, text=tr("TRACK  /  XZ", "ТРАССА  /  XZ"), anchor="w", fill=SOFT)
         c.create_text(20, h*.65, text=tr("SPEED  /  km/h", "СКОРОСТЬ  /  км/ч"), anchor="w", fill=SOFT)
         c.create_line(34, h-23, w-34, h-23, fill="#344959")
+        c.create_text(w-24, h*.65, text=f"{r['min_kmh']:.0f} – {r['max_kmh']:.0f}", fill=SOFT, anchor="e")
         c.create_text(34, h-12, text="0 m", fill=SOFT)
         c.create_text(w-28, h-12, text=f"{r['length_m']:.0f} m", fill=SOFT, anchor="e")
         for a, b, last, thickness in ((self.px, self.py, self.px[0], 4), (self.sx, self.sy, w-34, 2)):
@@ -169,8 +208,12 @@ def check(root, app):
     root.update()
     app.toggle()
     root.update()
-    if not app.ru or len(app.plot.find_all()) < 50:
+    if not app.ru or len(app.plot.find_all()) < 50 or app.plot.winfo_height() < 180:
         raise RuntimeError("Plot or language check failed")
+    app.plot.event_generate("<Motion>", x=250, y=int(app.plot.winfo_height()*.8))
+    root.update()
+    if not app.plot.find_withtag("marker") or "точки 52" not in app.local("Invalid coordinate at point 52"):
+        raise RuntimeError("View interaction check failed")
     app.toggle()
     root.update()
     report, data = run(SAMPLE, Path.cwd()/"Example-profile.zip")

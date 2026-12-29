@@ -70,7 +70,7 @@ Keep LICENSE.txt with copies. CHECKSUMS.sha256 covers all other ZIP entries.
 The EXE is an original launcher compiled with the system C# compiler. It
 has no bundled interpreter, numerical binaries, native solver or game code.
 
-Windows supplies .NET Framework under its own terms. The two optional
+Windows supplies .NET Framework under its own terms. The two upstream
 download locations and checksums are recorded in dependencies.json.
 Python software is under PSF terms with separate incorporated licenses.
 https://www.python.org/psf/license/

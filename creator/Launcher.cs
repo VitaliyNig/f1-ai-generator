@@ -14,8 +14,11 @@ using System.Web.Script.Serialization;
 [assembly: AssemblyInformationalVersion("0.1.0-beta.1")]
 
 sealed class Package {
-    public string name, version, url, sha256, license;
-    public long size;
+    public string name { get; set; }
+    public string version { get; set; }
+    public string url { get; set; }
+    public string sha256 { get; set; }
+    public long size { get; set; }
 }
 
 static class Launcher {
@@ -93,7 +96,7 @@ static class Launcher {
                 if (!check && MessageBox.Show(
                     "Set up Python " + packages[0].version + " and NumPy " + packages[1].version + " for this user?\n\n" +
                     "Creator needs these packages to calculate profiles. It uses matching files from Offline or downloads " +
-                    "up to 46 MB from python.org and files.pythonhosted.org. See README.txt and dependencies.json " +
+                    "up to 46.1 MB from python.org and files.pythonhosted.org. See README.txt and dependencies.json " +
                     "for terms and checksums. No track data is uploaded.\n\nInstall to " + runtime + "?",
                     Title, MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return 0;
                 Install(packages, runtime);
