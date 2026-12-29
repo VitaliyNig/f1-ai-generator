@@ -2,6 +2,8 @@
 
 Optimize a racing line, calculate three-dimensional speed profiles and rebuild the AI for a compatible Swofty track. The offline preview writes per-team brake settings, VP clocks and strategy tables to a new folder or a separate verified track ZIP. It leaves the source package and game installation untouched.
 
+**Beta 1** · Keep the full application private. The [Creator package](docs/DISTRIBUTION.md) covers independent CSV analysis only.
+
 ## Quick start on Windows
 
 For an existing local Windows preview, verify the checksums in [Distribution](docs/DISTRIBUTION.md) and open `f1-ai.exe`. The [desktop guide](docs/DESKTOP.md) covers the offline workflow, plot controls and safe export. No Python installation is needed for this folder.
