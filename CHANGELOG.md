@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.21 · Interactive result review
+
+- Open the saved or blocked result in a dedicated view. Inspect pit sections by distance from entry. Review clearance and steering independently.
+- Pick a gear prompt to see its start and associated braking markers. Keep result review separate from a new calculation. Improve Russian and English labels.
+- Exercise both views and languages in the bundled desktop check. The F1 25 adapter, native output and solver remain at their alpha 20 revisions. Offline preview only.
+
 ## 0.1.0-alpha.20 · Pit correction and driver aids
 
 - Fit eligible pit gates before fleet calculations. Verify affected cubics on the saved geometry and report any inherited conflict by location. Keep original controls with `--keep-pit-line`.
