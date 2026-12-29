@@ -338,6 +338,11 @@ def prepare(path, game, *, classes=None, team=None, pit_limit_mps=None, wing=Non
         groups.add(SC)
 
     def select(rid, kind, track):
+        if optimize_line and (
+            (kind == "World" and rid.lower().endswith("_common.wep"))
+            or (kind == "WOInstances" and rid.lower().endswith("-dynamic_racing_line.layer"))
+        ):
+            return True
         if (measured and kind == "TRN~") or (for_export and kind == "TS"):
             return True
         if kind not in SUFFIX and not (measured and kind in CONTROL) and not (strategy and kind in TYPES):

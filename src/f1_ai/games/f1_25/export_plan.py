@@ -108,7 +108,7 @@ class Edits:
 
     def __init__(self, job):
         self.job = job
-        self.profiles = zones.Profiles()
+        self.profiles = zones.Profiles(guidance=bool(job.settings.get("driver_guidance")))
         self.resources = {}
         self.controller_digest = {}
         self.aligned = 0
@@ -205,7 +205,7 @@ class Edits:
             job.added_ids = frozenset(edit["brake_id"] for edit in edits if "brake_id" in edit)
             job.geometry = native.layout(job.package)
             job.strategy.markers = strategy._side_markers(job.geometry[0])
-            self.profiles = zones.Profiles()
+            self.profiles = zones.Profiles(guidance=bool(job.settings.get("driver_guidance")))
             self.resources = {r: c for r, c in self.resources.items() if c.kind in CONTROLLERS or c.kind == "TM"}
             (source,) = (r for r in job.package.records.values() if r["type"] == "AISplineData")
             add(self.resources, source, bxml.checked_fragments(job.geometry[0], source["data"]))
@@ -220,10 +220,35 @@ class Edits:
                 + ". Use --repair-zones to try a bounded corner correction."
             )
         report["corner_coverage"] = self.profiles.summary(review)
+        if self.profiles.dry is not None:
+            self.guidance(progress)
         if new_line and review["warnings"]:
             report["corner_coverage"]["findings"] = review["warnings"]
             report["warnings"].append("Review the remaining corner annotations in corner_coverage.findings.")
         return report
+
+    def guidance(self, progress):
+        """Use only the last successful fleet solve, including any re-paired brakes."""
+        import time
+
+        from . import guidance
+
+        if progress:
+            progress(0, 0, "Updating DRL and suggested gears")
+        start = time.perf_counter()
+        job = self.job
+        saved, item, parts, evidence = guidance.generate(job.package, self.profiles.dry)
+        # Replacing a prior pit-yield repair is safe only with the updated TM.
+        job.package.roots["TM"] = saved
+        self.resources.pop(item["id"], None)
+        add(self.resources, item, parts)
+        report = job.report
+        report["guidance"] = evidence
+        report["timing_s"]["guidance"] = time.perf_counter()-start
+        if evidence["changed"]:
+            report["layout"]["changes"].append(dict(resource="TM", operation="driver_guidance"))
+        if not evidence["layer"]["present"]:
+            report["warnings"].append("DRL markup updated. Could not confirm the World reference and DRL instance.")
 
     def finish(self):
         report = self.job.report

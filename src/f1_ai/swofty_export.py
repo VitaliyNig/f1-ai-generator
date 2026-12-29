@@ -143,11 +143,14 @@ def export(
     require_pit_clearance=False,
     optimize_line=False,
     fit_pit=False,
+    driver_guidance=False,
     expected_source=None,
     progress=None,
     plot_data=False,
 ):
     """Compute and verify a new package. Pass None for a bounded, in-memory verification only."""
+    if driver_guidance and not optimize_line:
+        raise ValueError("Driver guidance requires the complete guided calculation")
     if fit_pit and not optimize_line:
         raise ValueError("Pit fitting requires the complete guided calculation")
     path = Path(path)
@@ -195,6 +198,10 @@ def export(
         return job.report
     if progress:
         progress(0, 0, "Checking the source archive and controller matrix")
+    if driver_guidance:
+        from .games.f1_25.guidance import SCHEMA
+
+        job.settings["driver_guidance"] = SCHEMA
     plan = export_plan.Edits(job)
     manifest = job.package.manifest
     erp = manifest["erp"]
@@ -260,6 +267,8 @@ def export(
             report["trajectory"].update(applied=destination is not None, archive_readback=True)
             if report.get("pit_correction", {}).get("accepted"):
                 report["pit_correction"].update(applied=destination is not None, archive_readback=True)
+            if driver_guidance:
+                report["guidance"].update(applied=destination is not None, archive_readback=True)
             if "pit_plot" in report:
                 report["plot"].update(report.pop("pit_plot"))
         report["warnings"].append(

@@ -23,9 +23,13 @@ class GuidedTests(unittest.TestCase):
             self.assertTrue(
                 all(
                     export.call_args.kwargs[k]
-                    for k in ("repair_pit", "repair_zones", "align_controllers", "optimize_line")
+                    for k in ("repair_pit", "repair_zones", "align_controllers", "optimize_line",
+                              "fit_pit", "driver_guidance")
                 )
             )
+            handler("in", "game", "out", keep_pit_line=True, keep_guidance=True)
+            self.assertFalse(export.call_args.kwargs["fit_pit"])
+            self.assertFalse(export.call_args.kwargs["driver_guidance"])
             with self.assertRaises(TypeError):
                 handler("in", "game", "out", optimize_line=False)
         with self.assertRaisesRegex(ValueError, "full export"):

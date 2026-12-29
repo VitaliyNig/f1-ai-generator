@@ -8,12 +8,17 @@ from . import corner_guard as guard, pit_stations, layout_guards, vp_times, brak
 
 
 class Profiles:
-    def __init__(self):
+    def __init__(self, *, guidance=False):
+        self.dry = [] if guidance else None
         self.data = {name: guard.BrakingEvidence(name == "track") for name in ("track", "pit")}
 
     def add(self, key, payload):
         for name, block in zip(("track", "pit"), vp_times.decode(payload), strict=True):
             self.data[name].add(key, block[2])
+            if name == "track" and self.dry is not None:
+                from .guidance_plan import dry_profile
+
+                self.dry.append(dry_profile(block[2]))
 
     def check(self, package):
         if not self.data["track"].sources or not self.data["pit"].sources:

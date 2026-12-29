@@ -166,6 +166,7 @@ def execute(args, *, progress=None):
             args.destination,
             expected_source=args.source_sha256,
             keep_pit_line=args.keep_pit_line,
+            keep_guidance=args.keep_guidance,
             require_pit_clearance=args.require_pit_clearance,
             plot_data=args.plot_data,
             progress=progress,
@@ -347,6 +348,7 @@ def parser(parser_class=argparse.ArgumentParser):
     guided.add_argument("package", type=Path, help="Track package for a full OCP and AI rebuild")
     guided.add_argument("--game", type=Path, help="Local installation. Omit for automatic Steam detection")
     guided.add_argument("--source-sha256", help="Require this exact SHA-256 from the validated package")
+    guided.add_argument("--keep-guidance", action="store_true", help="Preserve the authored DRL and suggested gears")
     guided.add_argument("--keep-pit-line", action="store_true", help="Keep pit controls and only repair mandatory links")
     guided.add_argument("--require-pit-clearance", action="store_true", help="Require absolute pit clearance")
     output = guided.add_mutually_exclusive_group()
