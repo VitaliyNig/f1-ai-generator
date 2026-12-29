@@ -241,3 +241,27 @@ def derive(root, ts, profiles):
                     vp_length_m=float(vp_length), trackspace_m=length, max_projection_m=error,
                     source="per-vehicle dry VP medians at 5 m, final brake markers and racing waypoints")
     return main, display, hints, evidence
+
+
+def overlay(root, ts, report):
+    """Project the verified TM ranges back onto the racing polyline for display only."""
+    main = KnotAxis.read(ts, "maintrack")
+    line = analysis.route(root)[0]
+    stations, _ = main.project_lap(line)
+    order = np.argsort(stations)
+    at = stations[order]
+    points = line[order]
+
+    def position(x):
+        return [float(np.interp(x, at, coord, period=main.length)) for coord in points.T]
+
+    display = []
+    for start, stop in report["intervals_m"]:
+        inside = points[(at > start) & (at < stop)].tolist()
+        display.append([position(start), *inside, position(stop)])
+    markers = []
+    for row in report["gears"]:
+        begin = main.distance(row["start"])
+        markers.append(dict(position_m=position(begin), gear=row["gear"], modifier=row["modifier"],
+                            start_m=begin, apex_kph=row["apex_kph"]))
+    return dict(lines_m=display, prompts=markers)

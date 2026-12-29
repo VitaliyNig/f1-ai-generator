@@ -30,6 +30,8 @@ from .charts import (
 from .cli import load
 from .files import fresh_path
 from .jobs import diagnostic, write_report
+from .ui_text import Words
+from .ui_review import translated_rows
 
 TITLE_FONT = ("Segoe UI Semibold", 14)
 LABEL_FONT = ("Segoe UI Semibold", 9)
@@ -164,12 +166,70 @@ def box(parent, bg=PANEL, **options):
     return tk.Frame(parent, bg=bg, borderwidth=0, **options)
 
 
-def combo(parent, variable, values, **options):
-    return ttk.Combobox(parent, textvariable=variable, values=tuple(values), font=FONT, state="readonly", **options)
+def combo(parent, variable, values, *, words=None, **options):
+    """Keep the CLI value separate from the localized readonly choices."""
+    values = tuple(values)
+    display = tuple(map(words, values)) if words else values
+    if display == values:
+        return ttk.Combobox(parent, textvariable=variable, values=values, font=FONT, state="readonly", **options)
+    if len(set(display)) != len(display):
+        raise ValueError("Duplicate translated choices")
+    translated = tk.StringVar(parent, words(variable.get()))
+    widget = ttk.Combobox(parent, textvariable=translated, values=display, font=FONT, state="readonly", **options)
+    mapping = dict(zip(display, values))
+
+    def show(*_):
+        value = words(variable.get())
+        if translated.get() != value:
+            translated.set(value)
+
+    def commit(*_):
+        value = mapping.get(translated.get())
+        if value is not None and variable.get() != value:
+            variable.set(value)
+
+    trace = variable.trace_add("write", show)
+    local = translated.trace_add("write", commit)
+
+    def detach(_):
+        variable.trace_remove("write", trace)
+        translated.trace_remove("write", local)
+
+    widget.bind("<Destroy>", detach)
+    return widget
+
+
+def vehicle_names(keys, words):
+    """Readable vehicle choices, reversibly mapped to solver identities."""
+    result = {}
+    teams = {
+        "redbull": "Red Bull", "toro_rosso": "Racing Bulls", "haas": "Haas",
+        "fom_car": "FOM", "f2_car": "F2", "world_car": "World", "mclaren": "McLaren",
+    }
+    for key in keys:
+        left, _, native = key.rpartition(" / ")
+        group, _, team = native.replace("_vehicle_package/", "/").partition("/")
+        if not team:
+            label = key
+        else:
+            title = teams.get(team, team.replace("_", " ").title())
+            if team.startswith("myteam_"):
+                title = words.choose("Моя команда", "My Team") + " " + team[7:].title()
+            if team.startswith("safety_car"):
+                title = words.choose("Пейс-кар", "Safety Car") + " " + team[-1]
+            name = group.removesuffix("_package").upper().replace("_", " ").replace("SAFETYCAR", "SC")
+            label = name if team == "f2_car" else f"{name} · {title}"
+            if left:
+                label = left.replace("_", " ").title() + "  /  " + label
+        if label in result:
+            return {k: k for k in keys}
+        result[label] = key
+    return result
 
 
 class Window:
-    def __init__(self, root):
+    def __init__(self, root, *, lang="en"):
+        self.t = Words(lang)
         self.root = root
         self.job = self.report = None
         self.closing = False
@@ -179,14 +239,16 @@ class Window:
         self.game_id = tk.StringVar(root, next(iter(GAMES)))
         self.mode = tk.StringVar(root, desktop.ACTIONS["inspect"].title)
         self.car = tk.StringVar(root)
+        self.vehicle_title = tk.StringVar(root)
+        self.vehicle_ids = {}
         self.series = tk.StringVar(root)
-        self.status = tk.StringVar(root, "Choose a track ZIP or run the offline benchmark.")
+        self.status = tk.StringVar(root, self.t("Choose a track ZIP or run the offline benchmark."))
         self.views = {}
         self.build = None
         self.latest_game = None
         self.view_game = None
         style(root)
-        root.title("F1 AI Generator   •   Research preview")
+        root.title(self.t("F1 AI Generator   •   Research preview"))
         root.geometry(f"{min(1320, root.winfo_screenwidth() - 60)}x{min(870, root.winfo_screenheight() - 95)}")
         root.minsize(1000, 665)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -213,6 +275,9 @@ class Window:
     def operation(self):
         return next(key for key, action in desktop.ACTIONS.items() if action.title == self.mode.get())
 
+    def _label(self, parent, title, **options):
+        return label(parent, self.t(title), **options)
+
     def _header(self):
         header = box(self.root, BG)
         header.grid(row=0, column=0, sticky="ew", padx=19, pady=(12, 11))
@@ -220,13 +285,13 @@ class Window:
         brand.pack(side="left", padx=(0, 9))
         for i, color in enumerate((ACCENT, "#2a927e", "#26655f")):
             brand.create_line(3, 5 + i * 8, 13 + i * 6, 5 + i * 8, 17 + i * 6, 1 + i * 8, fill=color, width=4)
-        label(header, "F1 AI Generator", fg=TITLE, font=("Segoe UI Semibold", 16)).pack(side="left")
-        label(header, f"v{__version__}    /    PREVIEW", font=LABEL_FONT, fg=MUTED).pack(side="left", padx=15)
-        self.detect = ttk.Button(header, text="Detect game", command=lambda: self.start("detect"))
+        self._label(header, "F1 AI Generator", fg=TITLE, font=("Segoe UI Semibold", 16)).pack(side="left")
+        self._label(header, f"v{__version__}    /    " + self.t("PREVIEW"), font=LABEL_FONT, fg=MUTED).pack(side="left", padx=15)
+        self.detect = ttk.Button(header, text=self.t("Detect game"), command=lambda: self.start("detect"))
         self.detect.pack(side="right")
-        self.install = label(header, "Game not checked", fg=MUTED)
+        self.install = self._label(header, "Game not checked", fg=MUTED)
         self.install.pack(side="right", padx=(10, 14))
-        self.game = combo(header, self.game_id, GAMES.keys(), width=9)
+        self.game = combo(header, self.game_id, GAMES.keys(), words=lambda k: GAMES[k]["title"], width=9)
         self.game.pack(side="right")
         self.game.bind("<<ComboboxSelected>>", self._forget_game)
 
@@ -237,8 +302,8 @@ class Window:
         self.path_widgets = {}
         for key, (title, _) in PATHS.items():
             entry = ttk.Entry(self.paths, textvariable=self.inputs[key], font=FONT)
-            browse = ttk.Button(self.paths, text="Browse", command=lambda name=key: self.choose(name))
-            self.path_widgets[key] = (label(self.paths, title, font=BOLD, fg=TEXT), entry, browse)
+            browse = ttk.Button(self.paths, text=self.t("Browse"), command=lambda name=key: self.choose(name))
+            self.path_widgets[key] = (self._label(self.paths, title, font=BOLD, fg=TEXT), entry, browse)
 
     def _sidebar(self, parent):
         frame = box(parent, width=316)
@@ -248,11 +313,11 @@ class Window:
         frame.rowconfigure(1, weight=1)
         top = box(frame, padx=16, pady=13)
         top.grid(row=0, column=0, sticky="ew")
-        label(top, "CALCULATION", fg=MUTED, font=LABEL_FONT).pack(fill="x", pady=(0, 6))
-        self.operation_menu = combo(top, self.mode, [action.title for action in desktop.ACTIONS.values()], width=20)
+        self._label(top, "CALCULATION", fg=MUTED, font=LABEL_FONT).pack(fill="x", pady=(0, 6))
+        self.operation_menu = combo(top, self.mode, [action.title for action in desktop.ACTIONS.values()], words=self.t, width=20)
         self.operation_menu.pack(fill="x")
         self.operation_menu.bind("<<ComboboxSelected>>", self.change_mode)
-        self.help = label(top, "", fg=MUTED, font=SMALL, wraplength=276)
+        self.help = self._label(top, "", fg=MUTED, font=SMALL, wraplength=276)
         self.help.pack(fill="x", pady=(8, 0))
         scroll = box(frame)
         scroll.grid(row=1, column=0, sticky="nsew")
@@ -279,7 +344,7 @@ class Window:
         self.form_canvas.configure(yscrollincrement=18)
         buttons = box(frame, padx=13, pady=12)
         buttons.grid(row=2, column=0, sticky="ew")
-        self.cancel_button = ttk.Button(buttons, text="Cancel", command=self.cancel, state="disabled", width=7)
+        self.cancel_button = ttk.Button(buttons, text=self.t("Cancel"), command=self.cancel, state="disabled")
         self.cancel_button.pack(side="right", padx=(8, 0))
         self.run = ttk.Button(buttons, command=self.start, style="Run.TButton")
         self.run.pack(side="left", fill="x", expand=True)
@@ -296,9 +361,9 @@ class Window:
             cards.columnconfigure(i, weight=1, uniform="metric")
             item = box(cards, PANEL, padx=14, pady=9)
             item.grid(row=0, column=i, sticky="ew", padx=(0, 8 if i < 3 else 0))
-            heading = label(item, caption, fg=MUTED, font=SMALL)
+            heading = self._label(item, caption, fg=MUTED, font=SMALL)
             heading.pack(fill="x")
-            number = label(item, "—", fg=ACCENT if not i else TITLE, font=TITLE_FONT)
+            number = self._label(item, "—", fg=ACCENT if not i else TITLE, font=TITLE_FONT)
             number.pack(fill="x")
             self.cards.append((heading, number))
         body = box(frame, PANEL, padx=12, pady=9)
@@ -308,16 +373,16 @@ class Window:
         controls = box(body)
         controls.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         controls.columnconfigure(1, weight=1)
-        self.result_label = label(controls, "Results", font=BOLD, fg=TITLE)
+        self.result_label = self._label(controls, "Results", font=BOLD, fg=TITLE)
         self.result_label.grid(row=0, column=0, padx=(0, 10))
-        self.vehicles = combo(controls, self.car, (), width=17)
+        self.vehicles = combo(controls, self.vehicle_title, (), width=17)
         self.vehicles.grid(row=0, column=1, sticky="ew", padx=(0, 9))
         self.vehicles.grid_remove()
         self.vehicles.bind("<<ComboboxSelected>>", self.show_vehicle)
-        self.report_button = ttk.Button(controls, text="Save JSON", command=self.save, state="disabled")
+        self.report_button = ttk.Button(controls, text=self.t("Save JSON"), command=self.save, state="disabled")
         self.report_button.grid(row=0, column=2, padx=(0, 6))
         self.zip_button = ttk.Button(
-            controls, text="Diagnostic ZIP", command=lambda: self.save(True), state="disabled"
+            controls, text=self.t("Diagnostic ZIP"), command=lambda: self.save(True), state="disabled"
         )
         self.zip_button.grid(row=0, column=3)
         self.tabs = ttk.Notebook(body)
@@ -326,29 +391,35 @@ class Window:
         for page in ("Track", "Graphs", "Checks", "Details"):
             panel = box(self.tabs, BG)
             self.pages[page] = panel
-            self.tabs.add(panel, text=page)
+            self.tabs.add(panel, text=self.t(page))
         track = self.pages["Track"]
         map_controls = box(track, BG, padx=9, pady=6)
         map_controls.pack(side="bottom", fill="x")
         self.show_marks = tk.BooleanVar(self.root, True)
         self.marker_toggle = ttk.Checkbutton(
-            map_controls, text="Brake markers", variable=self.show_marks, command=self._markers
+            map_controls, text=self.t("Brake markers"), variable=self.show_marks, command=self._markers
         )
         self.marker_toggle.pack(side="left")
-        self.map_message = label(map_controls, "", fg=MUTED, font=SMALL)
-        self.map_message.pack(side="left", padx=12)
-        ttk.Button(map_controls, text="Fit", width=5, command=lambda: self.track.fit()).pack(side="right")
-        self.track = CircuitMap(track)
+        self.show_cues = tk.BooleanVar(self.root, True)
+        self.cue_toggle = ttk.Checkbutton(map_controls, text=self.t.choose("DRL и передачи", "DRL and gears"),
+                                         variable=self.show_cues, command=self._markers)
+        self.focus_button = ttk.Button(map_controls, text=self.t.choose("К замечанию", "Next issue"),
+                                       command=self._focus_pit)
+        self.map_message = self._label(map_controls, "", fg=MUTED, font=SMALL, wraplength=220)
+        self.map_message.pack(side="left", padx=10)
+        ttk.Button(map_controls, text=self.t("Fit"), width=8, command=lambda: self.track.fit()).pack(side="right")
+        self.track = CircuitMap(track, words=self.t)
         self.track.pack(fill="both", expand=True)
         graph = self.pages["Graphs"]
         toolbar = box(graph, BG, padx=12, pady=9)
         toolbar.pack(fill="x")
-        label(toolbar, "Signal", font=BOLD).pack(side="left", padx=(0, 12))
+        self._label(toolbar, "Signal", font=BOLD).pack(side="left", padx=(0, 12))
         self.curves = combo(toolbar, self.series, (), width=22)
         self.curves.pack(side="left")
         self.curves.bind("<<ComboboxSelected>>", self._plot)
-        label(toolbar, "Hover over a line to read values", fg=MUTED, font=SMALL).pack(side="right")
-        self.graph = Graph(graph)
+        self._label(toolbar, "Hover over a line to read values", fg=MUTED, font=SMALL,
+                    wraplength=155).pack(side="right")
+        self.graph = Graph(graph, words=self.t)
         self.graph.pack(fill="both", expand=True)
         checks = self.pages["Checks"]
         checks.rowconfigure(0, weight=1)
@@ -356,8 +427,8 @@ class Window:
         self.table = ttk.Treeview(
             checks, columns=("status", "name", "summary"), show="headings", height=5, selectmode="browse"
         )
-        for key, title, size in (("status", "Result", 100), ("name", "Section", 145), ("summary", "Evidence", 340)):
-            self.table.heading(key, text=title, anchor="w")
+        for key, title, size in (("status", "Result", 119), ("name", "Section", 159), ("summary", "Evidence", 340)):
+            self.table.heading(key, text=self.t(title), anchor="w")
             self.table.column(key, width=size, anchor="w", minwidth=60, stretch=key == "summary")
         for key, color in (
             ("Passed", ACCENT),
@@ -365,13 +436,15 @@ class Window:
             ("Failed", RED),
             ("Missing", RED),
             ("Unknown", ORANGE),
+            ("Rejected", RED),
+            ("Inconclusive", ORANGE),
         ):
             self.table.tag_configure(key, foreground=color)
         self.table.grid(row=0, column=0, sticky="nsew")
         scroll = ttk.Scrollbar(checks, command=self.table.yview)
         scroll.grid(row=0, column=1, sticky="ns")
         self.table.configure(yscrollcommand=scroll.set)
-        self.full_note = label(checks, "", fg=TITLE, wraplength=560, padx=12, pady=10)
+        self.full_note = self._label(checks, "", fg=TITLE, wraplength=560, padx=12, pady=10)
         self.full_note.grid(row=1, column=0, sticky="ew")
         checks.bind("<Configure>", lambda e: self.full_note.configure(wraplength=max(200, e.width - 50)))
         self.table.bind("<<TreeviewSelect>>", self._note)
@@ -398,11 +471,11 @@ class Window:
         self.welcome = box(body, BG)
         welcome = box(self.welcome, BG)
         welcome.place(relx=0.5, rely=0.48, anchor="center")
-        label(welcome, "LOCAL WORKSPACE", fg=ACCENT, font=LABEL_FONT).pack(anchor="center")
-        label(welcome, "Inspect a track or test the solver", fg=TITLE, font=("Segoe UI Semibold", 18)).pack(
+        self._label(welcome, "LOCAL WORKSPACE", fg=ACCENT, font=LABEL_FONT).pack(anchor="center")
+        self._label(welcome, "Inspect a track or test the solver", fg=TITLE, font=("Segoe UI Semibold", 18)).pack(
             pady=(9, 8)
         )
-        note = label(
+        note = self._label(
             welcome,
             "Start with a Swofty ZIP. The built-in benchmark works without a game.",
             fg=MUTED,
@@ -412,16 +485,16 @@ class Window:
         note.pack()
         links = box(welcome, BG)
         links.pack(pady=(21, 0))
-        ttk.Button(links, text="Open track", command=self.open_track, style="Run.TButton").pack(side="left", padx=5)
-        ttk.Button(links, text="Run benchmark", command=lambda: self.start("benchmark")).pack(side="left", padx=5)
+        ttk.Button(links, text=self.t("Open track"), command=self.open_track, style="Run.TButton").pack(side="left", padx=5)
+        ttk.Button(links, text=self.t("Run benchmark"), command=lambda: self.start("benchmark")).pack(side="left", padx=5)
         self.welcome.grid(row=1, column=0, sticky="nsew")
 
     def _footer(self):
         footer = box(self.root, PANEL, padx=17, pady=8)
         footer.grid(row=4, column=0, sticky="ew")
-        self.badge = label(footer, "READY", fg=ACCENT, font=LABEL_FONT)
+        self.badge = self._label(footer, "READY", fg=ACCENT, font=LABEL_FONT)
         self.badge.pack(side="left", padx=(0, 14))
-        self.message = label(footer, "", textvariable=self.status, fg=TEXT)
+        self.message = self._label(footer, "", textvariable=self.status, fg=TEXT)
         self.message.pack(side="left", fill="x", expand=True)
         footer.bind("<Configure>", lambda e: self.message.configure(wraplength=max(500, e.width - 205)))
         self.progress = ttk.Progressbar(self.root, mode="determinate", maximum=100, value=0)
@@ -429,15 +502,16 @@ class Window:
 
     def _forget_game(self, *_):
         self.build = None
-        self.install.configure(text="Game not checked", fg=MUTED)
+        self.install.configure(text=self.t("Game not checked"), fg=MUTED)
 
     def choose(self, name):
         title, suffix = PATHS[name]
         if suffix is None:
-            selection = filedialog.askdirectory(parent=self.root, title="Choose the local game folder")
+            selection = filedialog.askdirectory(parent=self.root, title=self.t("Choose the local game folder"))
         else:
             selection = filedialog.askopenfilename(
-                parent=self.root, title="Choose " + title, filetypes=[(title, "*." + suffix), ("All files", "*.*")]
+                parent=self.root, title=self.t.choose("Выберите файл • ", "Choose ") + self.t(title),
+                filetypes=[(self.t(title), "*." + suffix), (self.t("All files"), "*.*")]
             )
         if selection:
             self.inputs[name].set(selection)
@@ -472,7 +546,7 @@ class Window:
     def change_mode(self, _event=None):
         op = self.operation
         action = desktop.ACTIONS[op]
-        self.help.configure(text=action.help)
+        self.help.configure(text=self.t(action.help))
         for group in self.path_widgets.values():
             for widget in group:
                 widget.grid_remove()
@@ -496,10 +570,10 @@ class Window:
     def _option(self, key, title, initial="", choices=None, redraw=False):
         row = box(self.form)
         row.pack(fill="x", pady=3)
-        label(row, title, font=SMALL).pack(side="left")
+        self._label(row, title, font=SMALL).pack(side="left")
         var = self.variable(key, initial)
         if choices:
-            ctrl = combo(row, var, choices, width=13)
+            ctrl = combo(row, var, choices, words=self.t, width=13)
             if redraw:
                 ctrl.bind("<<ComboboxSelected>>", self._options)
         else:
@@ -508,11 +582,11 @@ class Window:
         self.controls[key] = ctrl
 
     def _heading(self, title):
-        label(self.form, title.upper(), fg=MUTED, font=LABEL_FONT).pack(fill="x", pady=(10, 4))
+        self._label(self.form, self.t(title).upper(), fg=MUTED, font=LABEL_FONT, wraplength=263).pack(fill="x", pady=(10, 4))
 
     def _check(self, key, title, redraw=False):
         ctrl = ttk.Checkbutton(
-            self.form, text=title, variable=self.variable(key, False), command=self._options if redraw else None
+            self.form, text=self.t(title), variable=self.variable(key, False), command=self._options if redraw else None
         )
         ctrl.pack(fill="x", pady=3)
         self.controls[key] = ctrl
@@ -527,14 +601,14 @@ class Window:
         def choose():
             package = key == "destination"
             path = (
-                filedialog.askopenfilename(parent=self.root, title=title, filetypes=[("Recorded AI", "*.csv")])
+                filedialog.askopenfilename(parent=self.root, title=self.t(title), filetypes=[(self.t("Recorded AI"), "*.csv")])
                 if open_csv
                 else filedialog.asksaveasfilename(
                     parent=self.root,
                     confirmoverwrite=False,
-                    title="Choose a new ZIP filename" if package else "Name a new folder for the fragments",
+                    title=self.t("Choose a new ZIP filename" if package else "Name a new folder for the fragments"),
                     defaultextension=".zip" if package else "",
-                    filetypes=[("Track ZIP", "*.zip")] if package else [("New folder", "*")],
+                    filetypes=[(self.t("Track ZIP"), "*.zip")] if package else [(self.t("New folder"), "*")],
                 )
             )
             if path:
@@ -550,7 +624,7 @@ class Window:
             widget.destroy()
         self.controls.clear()
         op = self.operation
-        self.run.configure(text=desktop.ACTIONS[op].caption)
+        self.run.configure(text=self.t(desktop.ACTIONS[op].caption))
         if op in ("generate", "profiles", "strategy"):
             game = GAMES[self.game_id.get()]
             if op == "generate":
@@ -587,7 +661,7 @@ class Window:
                 if self.variable("model").get() == DEFAULT_LATERAL:
                     self._check("qualifying", "Qualifying ERS")
                 else:
-                    label(
+                    self._label(
                         self.form,
                         "Experimental main profile. Qualifying and pit analysis use the reference model only.",
                         fg=ORANGE,
@@ -615,12 +689,19 @@ class Window:
             self._option("ipopt_seconds", "IPOPT time (s)")
         elif op == "pit-audit":
             self._heading("Tracking envelope")
-            self._option("tracking_tier", "Width tier", "street_narrow", ("street_narrow", "narrow", "standard"))
-            self._option("steering", "Steering", "DONOR", ("DONOR", "VERY_HIGH"))
-            self._option("shoulder", "Shoulder", "PAVED", ("PAVED", "ONE_WHEEL"))
-            self._check("repair_pit", "Preview entry and yield repair")
-            note = "Red points show failed checks. VERY_HIGH tests a steering scenario without changing any car."
-            label(self.form, note, fg=ORANGE, wraplength=265, font=SMALL).pack(fill="x", pady=6)
+            self._check("fit_pit", "Preview automatic pit adjustment", True)
+            if self.variable("fit_pit").get():
+                note = self.t.choose(
+                    "Проверка как на главном экране. Включены исправление стыков, городская ширина, штатное рулевое управление и твёрдое покрытие. ZIP не записывается.",
+                    "Same settings as on the home screen. Includes junction repair, street width, original steering and paved shoulders. No ZIP is written.",
+                )
+            else:
+                self._option("tracking_tier", "Width tier", "street_narrow", ("street_narrow", "narrow", "standard"))
+                self._option("steering", "Steering", "DONOR", ("DONOR", "VERY_HIGH"))
+                self._option("shoulder", "Shoulder", "PAVED", ("PAVED", "ONE_WHEEL"))
+                self._check("repair_pit", "Preview entry and yield repair")
+                note = "Red points show failed checks. VERY_HIGH tests a steering scenario without changing any car."
+            self._label(self.form, note, fg=ORANGE, wraplength=265, font=SMALL).pack(fill="x", pady=6)
         elif op == "export":
             self._heading("Permitted changes")
             self._check("repair_pit", "Repair pit entry and yield")
@@ -631,11 +712,11 @@ class Window:
             self._check("write_package", "Write a new ZIP", True)
             if self.variable("write_package").get():
                 self._output("destination", "New ZIP file")
-                self.run.configure(text="Export package")
+                self.run.configure(text=self.t("Export package"))
                 note = "Use a fresh filename. Controller data from a local game must stay private."
             else:
                 note = "Verification only. Inputs up to 2 GiB can be checked in memory."
-            label(self.form, note, fg=ORANGE, wraplength=265, font=SMALL).pack(fill="x", pady=6)
+            self._label(self.form, note, fg=ORANGE, wraplength=265, font=SMALL).pack(fill="x", pady=6)
         elif op == "native-reference":
             self._heading("Installed data")
             choices = ("Eight tracks", "All tracks", *GAMES[self.game_id.get()]["reference_layouts"])
@@ -646,14 +727,17 @@ class Window:
             track = self.variable("reference_track").get()
             count = {"All tracks": len(choices) - 2, "Eight tracks": 8}.get(track, 1)
             total = count * (22 if self.variable("all_teams").get() else 5)
-            label(
+            self._label(
                 self.form,
-                f"{total} vehicle and layout pairs. Each includes two compounds and three force models. Large runs can take tens of minutes.",
+                self.t.choose(
+                    f"Пар «машина и трасса» — {total}. Для каждой проверяются два типа шин и три модели сил. Большие прогоны занимают десятки минут.",
+                    f"{total} vehicle and layout pairs. Each includes two compounds and three force models. Large runs can take tens of minutes.",
+                ),
                 fg=MUTED,
                 wraplength=265,
                 font=SMALL,
             ).pack(fill="x", pady=6)
-            label(
+            self._label(
                 self.form,
                 "Missing surfaces and unmatched inputs stay separate. Check the report before drawing conclusions.",
                 fg=ORANGE,
@@ -663,7 +747,7 @@ class Window:
         elif op == "experiment":
             self._option("model", "Lateral force", DEFAULT_LATERAL, LATERAL_IDS)
             self._option("repeats", "Timed runs", "3", ("3", "5", "10", "20"))
-            label(
+            self._label(
                 self.form,
                 "Review each physical discrepancy. Run the other model with the same repeat count, save both reports and use Compare versions.",
                 fg=MUTED,
@@ -683,10 +767,10 @@ class Window:
                 note = "AI cohort in km/h. A separate recorded session is required to test the offset. No changes are applied."
             else:
                 note = "Aligned lap in metres and m/s. Use distance_m and speed_mps columns."
-            label(self.form, note, fg=MUTED, wraplength=265, font=SMALL).pack(fill="x", pady=6)
+            self._label(self.form, note, fg=MUTED, wraplength=265, font=SMALL).pack(fill="x", pady=6)
         else:
             self._heading("Output")
-            label(
+            self._label(
                 self.form,
                 "Read-only report. Save the full JSON locally or create a compact diagnostic ZIP.",
                 fg=MUTED,
@@ -725,8 +809,8 @@ class Window:
         return state
 
     def notify(self, badge, message, color=ACCENT):
-        self.badge.configure(text=badge, fg=color)
-        self.status.set(str(message)[:440])
+        self.badge.configure(text=self.t.status(badge), fg=color)
+        self.status.set(self.t.detail(message)[:440])
 
     def _active(self, active):
         def lock(widget):
@@ -766,7 +850,7 @@ class Window:
         self.welcome.grid_remove()
         self.progress.configure(mode="indeterminate")
         self.progress.start(14)
-        self.notify("RUNNING", desktop.ACTIONS[operation].caption + "…")
+        self.notify("RUNNING", self.t(desktop.ACTIONS[operation].caption) + "…")
         self.root.after(70, self.poll)
 
     def poll(self):
@@ -796,7 +880,7 @@ class Window:
                 self.cancel_button.configure(state="disabled")
             if not self.job.pending:
                 prefix = f"{count} / {total}    " if total > 1 else ""
-                self.notify("WRITING" if entry["publishing"] else "RUNNING", prefix + entry["label"])
+                self.notify("WRITING" if entry["publishing"] else "RUNNING", prefix + self.t.progress(entry["label"]))
 
     def finish(self, result):
         data = result.data
@@ -812,16 +896,17 @@ class Window:
             caps = info["capabilities"]
             known = info["version"] != "unknown"
             self.install.configure(
-                text=f"{GAMES[info['game']]['title']}  {info['version']}    /    {len(caps)} capabilities",
+                text=f"{GAMES[info['game']]['title']}  {self.t(info['version'])}    /    " +
+                self.t.choose(f"Функций — {len(caps)}", f"{len(caps)} capabilities"),
                 fg=ACCENT if known else ORANGE,
             )
         name = data.get("operation", getattr(self, "active_op", "inspect"))
         guided = name == "apply"
         if guided:
             name = "export"
-        section = desktop.GUIDED.title if guided else desktop.ACTIONS[name].title
+        section = self.t(desktop.GUIDED.title if guided else desktop.ACTIONS[name].title)
         if data.get("track"):
-            section += "   /   " + data["track"][:18]
+            section += "   /   " + data["track"][:18].replace("_", " ").title()
         self.result_label.configure(text=section)
         self.report_button.configure(state="normal")
         self.zip_button.configure(state="normal")
@@ -832,22 +917,29 @@ class Window:
         self.track.set(data)
         has_map = self.track.model is not None
         self.tabs.tab(self.pages["Track"], state="normal" if has_map else "disabled")
-        self.map_message.configure(
-            text="Verified ZIP  /  Applied route" if guided else "Candidate for review only"
-            if data.get("candidate_m")
-            else "Markers outside the main route have no main distance."
-        )
+        note = ("Verified ZIP  /  Applied route" if guided and data.get("trajectory", {}).get("applied")
+                else "Candidate for review only" if data.get("candidate_m")
+                else "Markers outside the main route have no main distance.")
+        self.map_message.configure(text=self.t(note))
+        self.cue_toggle.pack_forget()
+        self.focus_button.pack_forget()
+        if self.track.issues:
+            self.focus_button.pack(side="right", padx=(0, 7))
+        if self.track.guidance:
+            self.cue_toggle.pack(side="left", after=self.marker_toggle, padx=(8, 0))
         keys = sorted(review.vehicle_rows(data))
-        self.vehicles.configure(values=keys, state="readonly")
+        self.vehicle_ids = vehicle_names(keys, self.t)
+        self.vehicles.configure(values=list(self.vehicle_ids), state="readonly")
         if keys:
             self.vehicles.grid()
         else:
             self.vehicles.grid_remove()
         self.car.set(self.car.get() if self.car.get() in keys else (keys[0] if keys else ""))
+        self.vehicle_title.set(next((title for title, key in self.vehicle_ids.items() if key == self.car.get()), ""))
         self.table.delete(*self.table.get_children())
         self.full_note.configure(text="")
-        for state, section, desc in review.review_rows(data):
-            self.table.insert("", "end", values=(state, section, desc), tags=(state,))
+        for state, section, desc in translated_rows(data, self.t):
+            self.table.insert("", "end", values=(self.t.status(state), section, desc), tags=(state,))
         children = self.table.get_children()
         if children:
             self.table.selection_set(children[0])
@@ -862,7 +954,10 @@ class Window:
         elif name == "export" and data.get("pit_clearance", {}).get("status") in ("Rejected", "Inconclusive"):
             title = "Archive checked in memory" if data["export"]["verification_only"] else "New archive verified"
             self.notify(
-                "REVIEW", title + ". Pit clearance " + data["pit_clearance"]["status"].lower() + ".", ORANGE
+                "REVIEW", self.t.choose(
+                    self.t(title) + ". " + ("Остались замечания к пит-лейну." if
+                    data["pit_clearance"]["status"] == "Rejected" else "Пит-лейн не проверен."),
+                    title + ". Pit clearance " + data["pit_clearance"]["status"].lower() + "."), ORANGE
             )
         elif result.code == 3:
             self.notify("REJECTED", "One or more line checks failed. The original route remains in place.", ORANGE)
@@ -882,9 +977,12 @@ class Window:
             notices = len(data.get("warnings", []))
             noun = "notice" if notices == 1 else "notices"
             suffix = f"    /    {notices} {noun} in Checks" if notices else ""
+            if notices and self.t.ru:
+                suffix = f"    /    Замечаний на вкладке «Проверки» — {notices}"
+            elapsed = self.t.quantity(f"{data.get('elapsed_s', 0):.2f} s")
             self.notify(
-                scope.upper(),
-                f"{title}    /    {data.get('elapsed_s', 0):.2f} s" + suffix,
+                self.t.status(scope).upper(),
+                f"{self.t(title)}    /    {elapsed}" + suffix,
                 ORANGE if notices or scope in ("Review", "Inconclusive") else ACCENT,
             )
         tab = (
@@ -904,11 +1002,13 @@ class Window:
     def show_vehicle(self, _event=None):
         if not self.report:
             return
+        if _event is not None and self.vehicle_title.get() in self.vehicle_ids:
+            self.car.set(self.vehicle_ids[self.vehicle_title.get()])
         car = self.car.get()
         for (caption, value), (name, number) in zip(self.cards, review.indicators(self.report, car)):
-            caption.configure(text=name)
-            value.configure(text=number)
-        self.views = {chart.title: chart for chart in review.charts(self.report, car)}
+            caption.configure(text=self.t(name))
+            value.configure(text=self.t.quantity(number))
+        self.views = {chart.title: chart for chart in map(self.t.chart, review.charts(self.report, car))}
         titles = list(self.views)
         self.curves.configure(values=titles)
         self.series.set(self.series.get() if self.series.get() in titles else (titles[0] if titles else ""))
@@ -918,7 +1018,11 @@ class Window:
         self._plot()
         self.details.configure(state="normal")
         self.details.delete("1.0", "end")
-        self.details.insert("1.0", review.details(self.report, car))
+        content = review.details(self.report, car)
+        if self.t.ru:
+            content = content.replace("Preview truncated. Save the full local JSON to inspect all fields.",
+                                      "Показана часть отчёта. Сохраните JSON, чтобы прочитать все поля.")
+        self.details.insert("1.0", content)
         self.details.configure(state="disabled")
         self.details.yview_moveto(0)
 
@@ -930,8 +1034,12 @@ class Window:
     def _plot(self, _event=None):
         self.graph.set(self.views.get(self.series.get()))
 
+    def _focus_pit(self):
+        self.map_message.configure(text=self.track.focus_pit())
+
     def _markers(self):
         self.track.show_marks = self.show_marks.get()
+        self.track.show_cues = self.show_cues.get()
         self.track.redraw()
 
     def cancel(self):
@@ -958,10 +1066,10 @@ class Window:
         suffix = ".zip" if compact else ".json"
         path = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Save redacted diagnostic" if compact else "Save private local report",
+            title=self.t("Save redacted diagnostic" if compact else "Save private local report"),
             defaultextension=suffix,
             confirmoverwrite=False,
-            filetypes=[("Diagnostic ZIP" if compact else "Local JSON", "*" + suffix)],
+            filetypes=[(self.t("Diagnostic ZIP" if compact else "Local JSON"), "*" + suffix)],
         )
         if not path:
             return

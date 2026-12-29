@@ -244,6 +244,12 @@ class Edits:
         add(self.resources, item, parts)
         report = job.report
         report["guidance"] = evidence
+        if job.plot_data:
+            from .guidance_plan import overlay
+
+            report["plot"]["guidance"] = overlay(
+                job.package.roots["AISplineData"], job.package.roots["TrackSpace"], evidence
+            )
         report["timing_s"]["guidance"] = time.perf_counter()-start
         if evidence["changed"]:
             report["layout"]["changes"].append(dict(resource="TM", operation="driver_guidance"))

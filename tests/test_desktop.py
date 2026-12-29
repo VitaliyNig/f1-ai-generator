@@ -195,3 +195,37 @@ class Desktop(unittest.TestCase):
         (chart,) = review.charts(profile, "team")
         self.assertEqual(chart.markers, (4.0,))
         self.assertEqual(chart.bands, ((0.0, 5.0),))
+
+    def test_driver_settings_and_locale_do_not_change_cli_identifiers(self):
+        from f1_ai.ui_text import Words
+        from f1_ai.ui_review import translated_rows
+
+        ru, en = Words("ru"), Words("en")
+        labels = []
+        for action in [desktop.GUIDED, *desktop.ACTIONS.values()]:
+            labels.append(ru(action.title))
+            for part in (action.title, action.caption, action.help):
+                self.assertEqual(en(part), part)
+                self.assertNotEqual(ru(part), part)
+        self.assertEqual(len(labels), len(set(labels)))
+        default = self.parse("apply", destination="test,1.zip")
+        self.assertEqual(default.destination, Path("test,1.zip"))
+        self.assertFalse(default.keep_guidance or default.keep_pit_line or default.require_pit_clearance)
+        custom = self.parse("apply", destination="test.zip", keep_guidance=True,
+                            keep_pit_line=True, require_pit_clearance=True)
+        self.assertTrue(custom.keep_guidance and custom.keep_pit_line and custom.require_pit_clearance)
+        fitted = self.parse("pit-audit", fit_pit=True)
+        self.assertTrue(fitted.fit_pit)
+        self.assertEqual(fitted.tracking_tier, "street_narrow")
+        local = self.parse("profiles", fuel="22,5", grip="1,05", pit_cap="16,7", pit_entry=18, pit_exit="18,2")
+        self.assertEqual((local.fuel, local.grip, local.pit), (22.5, 1.05, [16.7, 18., 18.2]))
+        data = {"warnings": ["Offline export only. No installation or race certification."]}
+        self.assertEqual(list(translated_rows(data, en)), list(review.review_rows(data)))
+        self.assertIn("локально", list(translated_rows(data, ru))[0][2])
+        chart = review.Chart("Pit speed", "Distance in m", "m/s", [0.], {"Input": [32.]})
+        russian = ru.chart(chart)
+        self.assertEqual(russian.unit, "м/с")
+        self.assertIn("Исходная", russian.series)
+        self.assertEqual(en.chart(chart).title, "Pit speed")
+        self.assertEqual(ru.quantity("13.40 s"), "13,40 с")
+        self.assertEqual(ru.quantity("1.27"), "1.27")

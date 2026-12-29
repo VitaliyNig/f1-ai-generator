@@ -1,6 +1,8 @@
 """Short local explanations for guided runs. Full fidelity stays in the CLI JSON."""
 
 import tkinter as tk
+from .driver_report import guidance_rows, pit_rows
+from .ui_text import Words
 from .home_view import ACCENT, BG, CARD, FIELD, GOLD, INK, MUTED, SOFT
 
 
@@ -8,6 +10,14 @@ def explanation(tr, issue, data):
     kind, detail = issue or ("", "")
     raw = detail or data.get("export_blocked") or data.get("error", "")
     lower = raw.casefold()
+    if "--keep-guidance" in lower or any(word in lower for word in ("drl", "driver guidance", "gear prompt")):
+        return tr(
+            "Не удалось безопасно обновить разметку подсказок. Откройте «Параметры», отключите обновление линии-помощника и передач, чтобы сохранить авторскую разметку, и повторите расчёт.",
+            "Could not safely update the driver cues. To keep authored markup, turn off the racing aid and gear update in Settings and try again.",
+        )
+    if "--require-pit-clearance" in lower:
+        return tr("Строгая проверка пит-лейна остановила сохранение. Новый ZIP не создан.",
+                  "Strict pit clearance blocked the export. No new ZIP was created.")
     if "space left" in lower or "disk full" in lower or "места на диске" in lower:
         return tr(
             "Освободите место для ещё одной копии трассы или выберите другой диск.",
@@ -47,7 +57,7 @@ def explanation(tr, issue, data):
         )
     if "trajectory" in data and data["trajectory"].get("status") == "Rejected":
         return tr(
-            "Новая линия не прошла все проверки. Откройте «Инструменты» для анализа или выберите Package export, чтобы пересчитать ИИ на исходной линии.",
+            "Новая линия не прошла все проверки. Откройте «Инструменты» для анализа или выберите «Экспорт пакета», чтобы пересчитать ИИ на исходной линии.",
             "The new line failed a required check. Use Advanced tools for diagnosis or Package export to rebuild AI on the original line.",
         )
     if "corner" in lower or "brak" in lower or "marker" in lower:
@@ -57,7 +67,7 @@ def explanation(tr, issue, data):
         )
     if "pit" in lower:
         return tr(
-            "Проверьте въезд, выезд и ограничитель скорости в режиме Pit clearance.",
+            "Проверьте въезд, выезд и ограничитель скорости в разделе «Проверка пит-лейна».",
             "Check entry, exit and the limiter using Pit clearance.",
         )
     if "build" in lower or "executable" in lower:
@@ -79,17 +89,20 @@ def explanation(tr, issue, data):
 def sections(app):
     tr = app.tr
     data = app.report or {}
+    words = Words(app.lang)
     if app.issue:
         yield ("warning", explanation(tr, app.issue, data))
         if app.issue[1]:
-            yield ("muted", app.issue[1])
+            detail = words.detail(app.issue[1])
+            if detail:
+                yield ("muted", detail)
     if not app.saved:
+        yield from pit_rows(data, tr)
         return
     line = data["trajectory"]
     laps = line["laps"]
     stats = line["gate_validation"]
     export = data["export"]
-    pit = data["pit_clearance"]
     yield ("title", tr("Новая копия", "New copy"))
     yield ("normal", str(app.output))
     yield (
@@ -135,7 +148,10 @@ def sections(app):
                 f"{count} controllers aligned with the installed game. Keep this archive private.",
             ),
         )
-    extra = [row for row in data["layout"]["changes"] if row.get("operation") != "ocp"]
+    yield from guidance_rows(data, tr)
+    yield from pit_rows(data, tr)
+    extra = [row for row in data["layout"]["changes"]
+             if row.get("operation") not in {"ocp", "driver_guidance", "pit_fit"}]
     if extra:
         yield ("title", tr("Правки разметки", "Layout adjustments"))
         for raw in extra:
@@ -183,16 +199,6 @@ def sections(app):
                         ),
                     )
     yield ("title", tr("На что обратить внимание", "Review before use"))
-    if pit.get("status") == "Rejected":
-        yield (
-            "warning",
-            tr(
-                "Пит-лейн не прошёл отдельную проверку габаритов. Откройте Pit clearance в инструментах, чтобы увидеть проблемные места.",
-                "Pit clearance failed. Use Pit clearance in Advanced tools to locate affected sections.",
-            ),
-        )
-    elif pit.get("status") != "Passed":
-        yield ("warning", tr("Не удалось подтвердить габариты пит-лейна.", "Pit clearance could not be verified."))
     if not line["contact"]["all_supported"]:
         yield (
             "warning",
@@ -245,7 +251,8 @@ def sections(app):
     yield ("title", tr("Технические сведения", "Technical information"))
     yield ("muted", "SHA-256    " + export["sha256"])
     for item in data.get("warnings", []):
-        yield ("muted", item)
+        if not item.startswith("PIT clearance "):
+            yield ("muted", words.notice(item))
 
 
 def show(app):

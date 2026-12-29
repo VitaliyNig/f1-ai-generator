@@ -48,6 +48,11 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(parts[1], bxml.tsmd(saved))
         self.assertEqual(report["after"], dict(main_drl=3, pit_drl=1, gear=2, automatic=1, forced=1))
         self.assertEqual(report["pit_interval"], (.04, .94))
+        overlay = plan.overlay(pkg.roots["AISplineData"], pkg.roots["TrackSpace"], report)
+        self.assertEqual(len(overlay["prompts"]), 2)
+        self.assertEqual(len(overlay["lines_m"]), 3)
+        np.testing.assert_allclose(overlay["lines_m"][0][0], overlay["lines_m"][-1][-1])
+        self.assertTrue(all(np.isfinite(row["position_m"]).all() for row in overlay["prompts"]))
         self.assertEqual(report["main_intervals"][0][0], 0.)
         self.assertEqual(report["main_intervals"][-1][1], 1.)
         wrap, other = report["gears"]

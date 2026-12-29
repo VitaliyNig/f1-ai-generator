@@ -148,6 +148,8 @@ def command(operation, fields, *, build=None):
 
     def option(field):
         value = str(fields.get(field, "")).strip()
+        if field in {"pressure", "grip", "fuel", "pit_limit_mps", "ipopt_seconds"}:
+            value = value.replace(",", ".")
         if value:
             argv.append("--" + field.replace("_", "-") + "=" + value)
 
@@ -186,7 +188,8 @@ def command(operation, fields, *, build=None):
         option("grip")
         option("fuel")
         toggle("qualifying")
-        speeds = [str(fields.get(key, "")).strip() for key in ("pit_cap", "pit_entry", "pit_exit")]
+        speeds = [str(fields.get(key, "")).strip().replace(",", ".")
+                  for key in ("pit_cap", "pit_entry", "pit_exit")]
         if any(speeds):
             if not all(speeds):
                 raise ValueError("Supply all three pit speeds in m/s or leave all three empty.")
@@ -210,11 +213,14 @@ def command(operation, fields, *, build=None):
         for key in ("tracking_tier", "steering", "shoulder"):
             option(key)
         toggle("repair_pit")
+        toggle("fit_pit")
     elif operation == "apply":
         if not str(fields.get("destination", "")).strip():
             raise ValueError("Choose a new ZIP file outside the game.")
         option("destination")
         option("source_sha256")
+        for key in ("keep_pit_line", "keep_guidance", "require_pit_clearance"):
+            toggle(key)
     elif operation == "export":
         if fields.get("write_package"):
             if not str(fields.get("destination", "")).strip():

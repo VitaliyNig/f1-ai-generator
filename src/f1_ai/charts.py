@@ -5,6 +5,7 @@ import math
 import tkinter as tk
 
 from .review import map_data
+from .ui_text import Words
 
 BG = "#0c121a"
 PANEL = "#121c28"
@@ -17,6 +18,7 @@ ACCENT = "#51e0ba"
 BLUE = "#74b4ff"
 ORANGE = "#ffa36d"
 RED = "#ff858d"
+CUE = "#ffe78d"
 FONT = ("Segoe UI", 10)
 SMALL = ("Segoe UI", 9)
 BOLD = ("Segoe UI Semibold", 10)
@@ -29,7 +31,8 @@ def _line(canvas, coords, **options):
 
 
 class Plot(tk.Canvas):
-    def __init__(self, parent):
+    def __init__(self, parent, *, words=None):
+        self.t = words or Words()
         super().__init__(parent, bg=BG, highlightthickness=0, width=180, height=160)
         self.bind("<Configure>", lambda _: self.redraw())
         self.model = None
@@ -41,16 +44,24 @@ class Plot(tk.Canvas):
         self.draw(self.winfo_width(), self.winfo_height())
 
     def legend(self, items, *, y=17):
+        from tkinter import font
+
         x = 18
+        face = font.Font(self, font=SMALL)
         for color, label in items:
+            text = self.t(label)
+            if x+face.measure(text)+39 > self.winfo_width() and x > 18:
+                x = 18
+                y += 21
+                self.create_rectangle(0, y-10, self.winfo_width(), y+11, fill=BG, outline="")
             self.create_line(x, y, x + 17, y, width=3, fill=color)
-            item = self.create_text(x + 24, y, text=label, anchor="w", fill=TEXT, font=SMALL)
+            item = self.create_text(x + 24, y, text=text, anchor="w", fill=TEXT, font=SMALL)
             x = self.bbox(item)[2] + 20
 
 
 class CircuitMap(Plot):
-    def __init__(self, parent):
-        super().__init__(parent)
+    def __init__(self, parent, *, words=None):
+        super().__init__(parent, words=words)
         self.bind("<MouseWheel>", self._wheel)
         self.bind("<Button-4>", lambda e: self._zoom(e.x, e.y, 1.3))
         self.bind("<Button-5>", lambda e: self._zoom(e.x, e.y, 1 / 1.3))
@@ -60,7 +71,8 @@ class CircuitMap(Plot):
         self.bind("<Motion>", self._hover)
         self.bind("<Leave>", lambda _: self.delete("tip"))
         self.markers = []
-        self.show_marks = True
+        self.show_marks = self.show_cues = True
+        self.guidance = None
         self.start = None
         self.fit()
 
@@ -69,6 +81,17 @@ class CircuitMap(Plot):
         self.model = (p, q, pit, brakes) if p else None
         self.applied = bool(data.get("trajectory", {}).get("applied"))
         self.pit_faults = data.get("plot", {}).get("pit_faults", ())
+        self.guidance = data.get("plot", {}).get("guidance")
+        locations = data.get("pit_clearance", {}).get("locations", {})
+        self.issues = [row for row in locations.get("sections", ())
+                       if 0 <= row["first_sample"] <= row["last_sample"] < len(pit)]
+        tightest = locations.get("tightest", {})
+        self.tightest = tightest.get("sample", -1)
+        if 0 <= self.tightest < len(pit):
+            turn = dict(tightest, first_sample=self.tightest, last_sample=self.tightest)
+            self.issues.append(turn)
+            self.issues.sort(key=lambda row: row["first_sample"])
+        self.issue_index = -1
         self.fit()
 
     def fit(self, _event=None):
@@ -77,6 +100,31 @@ class CircuitMap(Plot):
         self.start = None
         self.markers = []
         self.redraw()
+
+    def focus_pit(self):
+        """Cycle through measured areas. Use exactly the plot samples from the audit."""
+        if not self.issues or not self.model:
+            return ""
+        self.issue_index = (self.issue_index+1) % len(self.issues)
+        item = self.issues[self.issue_index]
+        first, last = item["first_sample"], item["last_sample"]
+        subset = self.model[2][first:last+1]
+        xs, _, zs = zip(*subset)
+        w, h = self.winfo_width(), self.winfo_height()
+        bounds = [*self.model[0], *self.model[1], *self.model[2]]
+        ax, _, az = zip(*bounds)
+        base = min((w-94)/max(max(ax)-min(ax), 1.), max(5, h-90)/max(max(az)-min(az), 1.))
+        fit = min((w-140)/max(max(xs)-min(xs), 40.), (h-130)/max(max(zs)-min(zs), 30.))
+        self.zoom = min(96., max(1., fit/max(base, .001)))
+        self.dx = (max(ax)+min(ax)-max(xs)-min(xs))*.5*base*self.zoom
+        self.dy = (max(zs)+min(zs)-max(az)-min(az))*.5*base*self.zoom
+        self.redraw()
+        label = self.t.choose("Пит-лейн", "Pit lane") + f"  {self.issue_index+1}/{len(self.issues)}"
+        if "start_m" in item:
+            label += f"  ·  {item['start_m']:.0f}–{item['end_m']:.0f} {self.t('m')}"
+        if "at_m" in item:
+            label += self.t.choose("  ·  Радиус", "  ·  Radius") + f"  {item['at_m']:.0f} {self.t('m')}"
+        return label
 
     def _begin(self, event):
         self.start = event.x, event.y, self.dx, self.dy
@@ -105,9 +153,15 @@ class CircuitMap(Plot):
         self.delete("tip")
         for a, b, marker in self.markers:
             if math.hypot(event.x - a, event.y - b) <= 10:
-                text = f"Brake {marker['id']}  /  Gate {marker['gate']}"
-                if marker.get("station_m") is not None:
-                    text += f"  /  {marker['station_m']:.1f} m"
+                if "gear" in marker:
+                    choice = marker["gear"] or self.t("Automatic")
+                    at = self.t.number(f"{marker['start_m']:.0f}")
+                    modifier = self.t.number(marker["modifier"])
+                    text = f"{self.t('Gear')}   {choice}  /  {at} {self.t('m')}  /  ×{modifier}"
+                else:
+                    text = f"{self.t('Brake')} {marker['id']}  /  {self.t('Gate')} {marker['gate']}"
+                    if marker.get("station_m") is not None:
+                        text += "  /  " + self.t.quantity(f"{marker['station_m']:.1f} m")
                 item = self.create_text(
                     min(max(event.x, 145), self.winfo_width() - 145),
                     max(54, event.y - 22),
@@ -144,6 +198,10 @@ class CircuitMap(Plot):
         if candidate:
             _line(self, [xy(p) for p in [*candidate, candidate[0]]], fill=ACCENT, width=2, joinstyle="round")
             keys.append((ACCENT, "Applied" if self.applied else "Candidate"))
+        if self.guidance and self.show_cues:
+            for part in self.guidance["lines_m"]:
+                _line(self, [xy(point) for point in part], fill=CUE, width=2.5, joinstyle="round")
+            keys.append((CUE, "DRL"))
         if pit:
             pit_color = "#c59ff6" if candidate else BLUE
             _line(self, [xy(p) for p in pit], fill=pit_color, width=3, joinstyle="round")
@@ -173,6 +231,11 @@ class CircuitMap(Plot):
                             joinstyle="round",
                         )
                 keys.append((RED, "Pit faults"))
+            if 0 <= self.tightest < len(pit):
+                x, y = xy(pit[self.tightest])
+                self.create_oval(x-7, y-7, x+7, y+7, outline=RED, width=2)
+                if not self.pit_faults:
+                    keys.append((RED, "Pit faults"))
         self.markers = []
         if brakes and self.show_marks:
             for marker in brakes:
@@ -182,6 +245,12 @@ class CircuitMap(Plot):
                 self.create_oval(x - 4, y - 4, x + 4, y + 4, fill=ORANGE, outline=BG, width=1.5)
                 self.markers.append((x, y, marker))
             keys.append((ORANGE, "Brake markers"))
+        if self.guidance and self.show_cues:
+            for marker in self.guidance["prompts"]:
+                x, y = xy(marker["position_m"])
+                self.create_polygon(x-5, y-6, x+5, y-6, x, y+5, fill=TITLE, outline=BG)
+                self.markers.insert(0, (x, y, marker))
+            keys.append((TITLE, "Gear"))
         x, y = track[0]
         self.create_rectangle(x - 4, y - 4, x + 4, y + 4, fill=TITLE, outline=BG)
         self.create_rectangle(0, 0, w, 32, fill=BG, outline="")
@@ -191,17 +260,18 @@ class CircuitMap(Plot):
             self.create_text(
                 15,
                 h - 13,
-                text="Wheel to zoom   /   Drag to pan   /   Double-click to fit",
+                text=(self.t("Wheel to zoom   /   Drag to pan   /   Double-click to fit") if w > 560
+                      else self.t.choose("Колесо — масштаб   /   Перетаскивание — сдвиг", "Wheel to zoom   /   Drag to pan")),
                 anchor="w",
                 fill=MUTED,
                 font=SMALL,
             )
-        self.create_text(w - 15, h - 13, text=f"X / Z    {self.zoom:.1f}×", anchor="e", fill=TEXT, font=MONO)
+        self.create_text(w - 15, h - 13, text=self.t.number(f"X / Z    {self.zoom:.1f}×"), anchor="e", fill=TEXT, font=MONO)
 
 
 class Graph(Plot):
-    def __init__(self, parent):
-        super().__init__(parent)
+    def __init__(self, parent, *, words=None):
+        super().__init__(parent, words=words)
         self.bind("<Motion>", self._hover)
         self.bind("<Leave>", lambda _: self.delete("tip"))
         self.axis = None
@@ -244,7 +314,7 @@ class Graph(Plot):
             value = lo + i * (hi - lo) / n
             y = y_at(value)
             self.create_line(left, y, right, y, fill=BORDER)
-            self.create_text(left - 10, y, text=f"{value:.4g}", fill=MUTED, anchor="e", font=MONO)
+            self.create_text(left - 10, y, text=self.t.number(f"{value:.4g}"), fill=MUTED, anchor="e", font=MONO)
         if lo < 0 < hi:
             self.create_line(left, y_at(0.0), right, y_at(0.0), fill="#647687", dash=(4, 3))
         ticks = min(8, max(2, int((right - left) / 86)))
@@ -252,7 +322,7 @@ class Graph(Plot):
             value = first + i * span / ticks
             x = x_at(value)
             self.create_line(x, top, x, bottom, fill=BORDER)
-            self.create_text(x, bottom + 15, text=f"{value:.5g}", fill=MUTED, font=MONO)
+            self.create_text(x, bottom + 15, text=self.t.number(f"{value:.5g}"), fill=MUTED, font=MONO)
         self.create_text(16, 29, text=chart.unit, fill=MUTED, anchor="w", font=MONO)
         self.create_text(w - 17, 18, text=chart.x_label, fill=MUTED, anchor="e", font=SMALL)
         self.create_text(left, h - 14, text=chart.subtitle, fill=TEXT, anchor="w", font=SMALL)
@@ -287,11 +357,11 @@ class Graph(Plot):
             idx -= 1
         x = x_at(domain[idx])
         self.create_line(x, top, x, bottom, fill=MUTED, dash=(2, 2), tags="tip")
-        lines = [f"{self.model.x_label}  {domain[idx]:.4f}"]
+        lines = [self.model.x_label + "  " + self.t.number(f"{domain[idx]:.4f}")]
         for color, (key, values) in zip((ACCENT, BLUE, ORANGE), self.model.series.items()):
             val = values[idx]
             y = y_at(val)
-            lines.append(f"{key}  {val:.4f} {self.model.unit}")
+            lines.append(key + "  " + self.t.number(f"{val:.4f}") + " " + self.model.unit)
             self.create_oval(x - 4, y - 4, x + 4, y + 4, fill=color, outline=TITLE, tags="tip")
         anchor, dx = ("nw", 16) if x < (left + right) / 2 else ("ne", -16)
         item = self.create_text(

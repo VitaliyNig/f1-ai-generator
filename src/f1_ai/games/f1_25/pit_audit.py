@@ -139,7 +139,9 @@ def _locations(root, ts, plan, axis, maximum, radius_ok):
     rows = axis.get("sections", [])
     where = dict(sections=rows, coordinate="gate_phase")
     if not radius_ok:
-        where["tightest"] = dict(segment=maximum["segment"], parameter=maximum["parameter"])
+        phase = maximum["segment"] + maximum["parameter"]
+        where["tightest"] = dict(segment=maximum["segment"], parameter=maximum["parameter"],
+                                  sample=int(np.argmin(abs(plan["phase"]-phase))))
     if not rows and radius_ok:
         return where
     try:

@@ -230,6 +230,12 @@ class Dashboard:
             )
         self._text(85, 36, "F1 AI Generator", 21, INK, True)
         self._text(262, 38, "v" + __version__, 13, MUTED)
+        if not app.saved:
+            self._button(
+                "settings", 679, 17, 142, 38, self.tr("Параметры", "Settings")
+                + ("  •" if not (app.fit_pit and app.guidance) or app.strict_pit else ""),
+                app.settings, flat=BG, fg=SOFT, size=14, stroke=LINE, disabled=bool(app.job)
+            )
         self._button(
             "language",
             833,
@@ -528,7 +534,12 @@ class Dashboard:
                 else tr("Оптимизируем траекторию…", "Optimizing the racing line…")
             )
         elif app.step == 1:
-            text = tr("Проверяем покрытие и пит-лейн…", "Checking surface and pit lane…")
+            if label.startswith(("Searching PIT", "Checking PIT")):
+                text = tr("Подбираем линию пит-лейна…", "Adjusting the pit line…")
+            elif label.startswith("Verifying PIT"):
+                text = tr("Проверяем исправленную линию…", "Rechecking the fitted pit line…")
+            else:
+                text = tr("Проверяем покрытие и пит-лейн…", "Checking surface and pit lane…")
         elif app.step == 2:
             text = tr("Проверяем данные машин…", "Checking vehicle data…")
             if "/" in label:
@@ -540,6 +551,8 @@ class Dashboard:
                 text = tr("Сравниваем торможение на въезде в боксы…", "Comparing pit entry braking…")
             elif label.startswith("Rechecking"):
                 text = tr("Проверяем зоны торможения…", "Checking braking zones…")
+        elif app.step == 3:
+            text = tr("Обновляем DRL и подсказки передач…", "Updating DRL and gear prompts…")
         else:
             text = (
                 tr("Записываем новый ZIP…", "Writing the new ZIP…")
@@ -600,7 +613,7 @@ class Dashboard:
 
         def pos(p):
             x, y = p
-            return (828 + (x - cx) * scale, 233 + (y - cy) * scale)
+            return (828 + (x - cx) * scale, 233 - (y - cy) * scale)
 
         course = [pos(p) for p in coords]
         course.append(course[0])
@@ -612,7 +625,14 @@ class Dashboard:
         if self.home.saved:
             pit = self.home.report["plot"].get("pit_points_m") or ()
             if len(pit) > 1:
-                self._line([pos((p[0], p[2])) for p in pit], BLUE, 2)
+                line = [pos((p[0], p[2])) for p in pit]
+                self._line(line, BLUE, 2.4)
+                drawn = set()
+                for index in self.home.report["plot"].get("pit_faults", ()):
+                    x, y = line[index]
+                    if (round(x), round(y)) not in drawn:
+                        self._dot(x, y, 2.3, GOLD)
+                        drawn.add((round(x), round(y)))
 
     def _side(self):
         app = self.home
@@ -649,37 +669,49 @@ class Dashboard:
                 if app.saved
                 else tr("Исходная траектория", "Original racing line")
             )
+            if app.saved and route.get("pit_faults"):
+                text = tr("Жёлтым отмечены замечания к пит-лейну", "Pit lane issues are marked in amber")
             self._text(828, 331, text, 13, MUTED, False, "center")
         else:
             self._text(628, 136, tr("Траектория", "Racing line"), 17, SOFT, True)
             self._illustration()
         self._line([(625, 356), (1032, 356)], LINE)
         self._text(628, 389, tr("Этапы расчёта", "Calculation steps"), 19, INK, True)
+        pit_note = tr("Покрытие и подбор безопасной линии", "Surface checks and pit line adjustment")
+        if not app.fit_pit:
+            pit_note = tr("Проверка без подбора новой линии", "Check the authored pit line")
+        if app.strict_pit:
+            pit_note = tr("Сохранять только после полной проверки", "Save only after full clearance")
+        assist = tr("Линия-помощник DRL и передачи", "Racing aid and gear hints")
+        assist_note = (tr("Привязка подсказок к поворотам", "Match prompts to the final turns")
+                       if app.guidance else tr("Сохранить авторскую разметку", "Keep authored markup"))
+        if app.saved:
+            pit_note = pit_summary(app.report, tr)
+            if info := app.report.get("guidance"):
+                drl = info["after"]["main_drl"]
+                gears = info["after"]["gear"]
+                assist_note = tr(f"Зон DRL на круге — {drl}   ·   Подсказок — {gears}",
+                                 f"DRL zones on lap   {drl}   ·   Gear prompts   {gears}")
         rows = [
-            (
-                tr("Оптимизация траектории", "Racing line optimization"),
-                tr("Расчёт OCP и перенос на трассу", "OCP solve and native gate transfer"),
-            ),
-            (
-                tr("Проверка трассы", "Track checks"),
-                tr("Покрытие, границы и пит-лейн", "Surface, boundaries and pit lane"),
-            ),
-            (
-                tr("Пересчёт ИИ для всех машин", "Full fleet AI"),
-                tr("Торможение, скорости, топливо, шины и ERS", "Braking, speed, fuel, tyres and ERS"),
-            ),
-            (
-                tr("Сохранение ZIP", "Save the ZIP"),
-                tr("Запись и проверка новой копии", "Write and verify a new copy"),
-            ),
+            (tr("Оптимизация траектории", "Racing line optimization"),
+             tr("Расчёт OCP и перенос на трассу", "OCP solve and native gate transfer")),
+            (tr("Трасса и пит-лейн", "Track and pit lane"), pit_note),
+            (tr("Пересчёт ИИ для всех машин", "Full fleet AI"),
+             tr("Торможение, скорости, топливо, шины и ERS", "Braking, speed, fuel, tyres and ERS")),
+            (assist, assist_note),
+            (tr("Сохранение ZIP", "Save the ZIP"),
+             tr("Запись и проверка новой копии", "Write and verify a new copy")),
         ]
         for i, (name, desc) in enumerate(rows):
-            y = 437 + i * 62
+            y = 428 + i * 51
             active = app.running == "apply" and i == app.step
             done = app.saved or (app.running == "apply" and i < app.step)
-            warn = app.saved and i == 1 and has_warnings(app.report)
-            if i < 3:
-                self._line([(645, y + 15), (645, y + 47)], "#317267" if done else LINE, 1.5)
+            warn = app.saved and (
+                (i == 1 and app.report.get("pit_clearance", {}).get("status") != "Passed")
+                or (i == 3 and not app.report.get("guidance", {}).get("layer", {}).get("present", True))
+            )
+            if i < 4:
+                self._line([(645, y + 15), (645, y + 36)], "#317267" if done else LINE, 1.5)
             if done and not warn:
                 self._dot(645, y, 14, DIM, "#276956")
                 self._check(645, y)
@@ -701,12 +733,10 @@ class Dashboard:
                     True,
                     "center",
                 )
-            if warn:
-                desc = tr("Есть замечания к исходной трассе", "Source track has warnings")
             self._text(675, y - 9, name, 16, ACCENT if active else INK, True)
             self._text(675, y + 13, desc, 14, GOLD if warn else MUTED, limit=360)
         if app.running == "apply":
-            self._text(1028, 390, f"{app.step + 1} / 4", 14, ACCENT, True, "e")
+            self._text(1028, 390, f"{app.step + 1} / 5", 14, ACCENT, True, "e")
 
     def _result(self):
         app = self.home
@@ -725,7 +755,8 @@ class Dashboard:
         self._text(
             44,
             156,
-            tr("Траектория применена. Данные ИИ пересчитаны.", "Racing line applied. AI recalculated."),
+            tr("Траектория, ИИ и подсказки обновлены.", "Racing line, AI and driver aids updated.")
+            if data.get("guidance") else tr("Траектория и ИИ обновлены.", "Racing line and AI updated."),
             16,
             MUTED,
         )
@@ -735,7 +766,7 @@ class Dashboard:
         self._text(114, 246, str(app.output.parent), 14, SOFT, limit=423)
         stats = [
             (tr("Машин", "Vehicles"), str(len(data["vehicles"]))),
-            (tr("Изменено ворот", "Gates shifted"), str(line["gate_validation"]["gates_shifted"])),
+            (tr("Смещено ворот", "Lap gates shifted"), str(line["gate_validation"]["gates_shifted"])),
             (
                 tr("Δ круга по модели", "Model lap change"),
                 f"{delta:+.3f}".replace(".", tr(",", ".")) + tr(" с", " s"),
@@ -759,10 +790,21 @@ class Dashboard:
         warning = tr(
             "Проверьте замечания в отчёте перед использованием.", "Review the report before using the package."
         )
-        if data.get("pit_clearance", {}).get("status") == "Rejected":
-            warning = tr(
-                "Пит-лейн не прошёл проверку габаритов. См. отчёт.", "Pit clearance failed. See the report."
-            )
+        pit = data.get("pit_clearance", {})
+        if pit.get("status") == "Rejected":
+            if not pit["checks"]["steering"]:
+                now = f"{pit['curvature']['minimum_radius_m']:.2f}"
+                need = f"{pit['curvature']['required_radius_m']:.2f}"
+                warning = tr(f"На пит-лейне радиус {now.replace('.', ',')} м при минимуме {need.replace('.', ',')} м.",
+                             f"Pit turn radius {now} m. Required minimum {need} m.")
+            elif pit["axis"]["body"].get("wall_bad"):
+                warning = tr("Проверьте зазор до ограждений пит-лейна.",
+                             "Check clearance to pit barriers. See the report.")
+            else:
+                warning = tr("Проверьте опору колёс и границы пит-лейна.",
+                             "Check tyre support and pit lane limits.")
+        elif pit.get("status") == "Inconclusive":
+            warning = tr("Недостаточно данных для проверки пит-лейна.", "Pit clearance could not be verified.")
         self._text(
             63, 444, warning if review else tr("В игре не проверялось.", "No in-game test."), 15, SOFT, limit=476
         )
@@ -823,10 +865,34 @@ class Dashboard:
                 btn.place_forget()
 
 
+def pit_summary(data, tr):
+    pit = data.get("pit_clearance", {})
+    info = data.get("pit_correction", {})
+    if pit.get("status") == "Passed":
+        if info.get("accepted"):
+            count = info["baseline"]["axis"]["axis_faults"]["count"]
+            if count:
+                return tr(f"Проблемных точек осталось 0 из {count}", f"All {count} failing samples cleared")
+            return tr("Исправлена кривизна линии", "Steering check passed after correction")
+        return tr("Проверка пройдена", "Clearance passed")
+    if pit.get("status") != "Rejected":
+        return tr("Недостаточно данных для проверки", "Insufficient clearance data")
+    count = pit["axis"]["axis_faults"]["count"]
+    if info.get("accepted"):
+        old = info["baseline"]["axis"]["axis_faults"]["count"]
+        if old > count:
+            return tr(f"Проблемных точек осталось {count} из {old}", f"{count} of {old} failing samples remain")
+        return tr("Линия исправлена частично", "Part of the lane was corrected")
+    if not count:
+        return tr("Слишком резкий поворот", "Turn too tight")
+    return tr(f"Проблемных точек — {count}", f"{count} failing samples")
+
+
 def has_warnings(data):
     line = data.get("trajectory", {})
     return (
         data.get("pit_clearance", {}).get("status") != "Passed"
+        or not data.get("guidance", {}).get("layer", {}).get("present", True)
         or not line.get("contact", {}).get("all_supported")
         or not all(line.get("after", {}).get("checks", {}).values())
         or bool(data.get("corner_coverage", {}).get("warnings"))

@@ -17,9 +17,37 @@ from .catalog import GAMES, operation
 from .files import fresh_path, suggested_zip
 from .home_view import Dashboard
 from .jobs import write_report
+from .ui_text import Words
+
+
+def _language_file():
+    folder = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_CONFIG_HOME")
+    base = Path(folder) if folder else Path.home() / ".config"
+    return base / "F1 AI Generator" / "language.txt"
+
+
+def remember_language(lang):
+    """Persist only an explicitly chosen display language, never paths or job contents."""
+    if lang not in ("ru", "en"):
+        raise ValueError("Unknown desktop language")
+    try:
+        path = _language_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.is_symlink() and not path.parent.is_symlink() and not path.parent.is_junction():
+            path.write_text(lang, encoding="ascii")
+    except OSError:
+        # A read-only profile still allows changing language for the current session.
+        pass
 
 
 def language():
+    try:
+        with _language_file().open("rb") as stream:
+            preferred = stream.read(3)
+        if preferred in (b"ru", b"en"):
+            return preferred.decode("ascii")
+    except OSError:
+        pass
     try:
         lang = locale.getlocale()[0] or ""
         if sys.platform == "win32":
@@ -35,6 +63,8 @@ def language():
 def _stage(event):
     label = event.get("label", "")
     if label.startswith(("Writing verified", "Checking output", "Publishing verified", "Complete")):
+        return 4
+    if label.startswith("Updating DRL"):
         return 3
     if "/" in label or label.startswith(
         ("Rechecking braking", "Vehicle calculations", "Preparing controllers", "Checking the source archive")
@@ -48,6 +78,9 @@ def _stage(event):
             "Checking TS",
             "Comparing the original",
             "PIT clearance",
+            "Checking PIT",
+            "Searching PIT",
+            "Verifying PIT",
         )
     ):
         return 1
@@ -58,6 +91,8 @@ class Home:
     def __init__(self, root, package=None, *, scan=True):
         self.root = root
         self.lang = language()
+        self.fit_pit = self.guidance = True
+        self.strict_pit = False
         self.game_id = next(iter(GAMES))
         self.game = None
         self.games = ()
@@ -104,6 +139,7 @@ class Home:
 
     def change_language(self):
         self.lang = "en" if self.lang == "ru" else "ru"
+        remember_language(self.lang)
         self.draw()
 
     def draw(self):
@@ -155,6 +191,58 @@ class Home:
         self.game_error = error or ("unsupported" if rows and not self.games else None)
         self._suggest()
         self.draw()
+
+    def settings(self):
+        if self.job or self.closing or self.saved:
+            return
+        from .home_view import ACCENT, BG, CARD, FIELD, INK, SOFT
+
+        tr = self.tr
+        dialog = tk.Toplevel(self.root, bg=BG)
+        dialog.transient(self.root)
+        dialog.title(tr("Параметры расчёта", "Calculation settings"))
+        dialog.resizable(False, False)
+        tk.Label(dialog, text=dialog.title(), bg=BG, fg=INK, font=("Segoe UI Semibold", 16)).pack(
+            anchor="w", padx=24, pady=(18, 12)
+        )
+        choices = [
+            ("fit_pit", tr("Исправлять линию пит-лейна", "Adjust the pit line"),
+             tr("Применять сдвиги только после повторной проверки. Стены и границы останутся на месте.",
+                "Use only changes that pass a second check. Walls and lane limits stay in place.")),
+            ("guidance", tr("Обновлять линию-помощник и подсказки передач", "Update the racing aid and gear hints"),
+             tr("Пересчитать участки DRL и привязать подсказки к новым зонам торможения. Выключите для сохранения авторской разметки.",
+                "Rebuild DRL intervals and align hints with the new braking zones. Turn off to keep authored markup.")),
+            ("strict_pit", tr("Не сохранять ZIP при замечаниях к пит-лейну", "Require pit clearance before saving"),
+             tr("Если останутся замечания или проверка недоступна, расчёт остановится до записи ZIP.",
+                "If issues remain or the check is unavailable, stop before writing the ZIP.")),
+        ]
+        values = {}
+        for key, title, note in choices:
+            values[key] = tk.BooleanVar(dialog, getattr(self, key))
+            row = tk.Frame(dialog, bg=CARD)
+            row.pack(fill="x", padx=24, pady=4)
+            tk.Checkbutton(row, text=title, variable=values[key], anchor="w", bg=CARD, fg=INK, cursor="hand2",
+                           activebackground=CARD, activeforeground=ACCENT, selectcolor=FIELD, highlightthickness=0,
+                           font=("Segoe UI Semibold", 11)).pack(fill="x", padx=14, pady=(10, 0))
+            tk.Label(row, text=note, bg=CARD, fg=SOFT, justify="left", anchor="w",
+                     font=("Segoe UI", 10), wraplength=440).pack(fill="x", padx=(38, 22), pady=(2, 13))
+
+        def accept():
+            for key, variable in values.items():
+                setattr(self, key, variable.get())
+            dialog.destroy()
+            self.draw()
+
+        bar = tk.Frame(dialog, bg=BG)
+        bar.pack(fill="x", padx=24, pady=18)
+        for text, command, bg, fg in [(tr("Готово", "Done"), accept, ACCENT, BG),
+                                      (tr("Отмена", "Cancel"), dialog.destroy, FIELD, INK)]:
+            tk.Button(bar, text=text, command=command, bg=bg, fg=fg, bd=0, relief="flat", padx=20, pady=8,
+                      cursor="hand2", font=("Segoe UI Semibold", 10)).pack(side="right", padx=(8, 0))
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        dialog.bind("<Return>", lambda _: accept())
+        dialog.grab_set()
+        return dialog
 
     def select_game(self):
         if self.running == "apply" or self.saved:
@@ -290,6 +378,9 @@ class Home:
             game_id=self.game_id,
             game=self.game.root if self.game else "",
             destination=self.output,
+            keep_pit_line=not self.fit_pit,
+            keep_guidance=not self.guidance,
+            require_pit_clearance=self.strict_pit,
             source_sha256=self.preview["package_sha256"] if action == "apply" else "",
         )
         try:
@@ -406,7 +497,7 @@ class Home:
             self.tools.root.lift()
             return
         dialog = tk.Toplevel(self.root)
-        app = self.tools = Window(dialog)
+        app = self.tools = Window(dialog, lang=self.lang)
         dialog.title(self.tr("Инструменты", "Tools") + "  ·  F1 AI Generator")
         if self.game:
             app.inputs["game"].set(str(self.game.root))
@@ -415,10 +506,10 @@ class Home:
             app.latest_game = str(self.game.root)
         if self.package:
             app.inputs["package"].set(str(self.package))
-        if self.saved:
+        if self.saved or (self.report and self.report.get("pit_clearance") and self.report.get("plot")):
             app.mode.set(desktop.ACTIONS["export"].title)
             app.change_mode()
-            app.finish(desktop.Result(0, self.report))
+            app.finish(desktop.Result(0 if self.saved else 3, self.report))
             app.tabs.select(app.pages["Track"])
         elif self.preview:
             app.finish(desktop.Result(0, self.preview))
@@ -446,7 +537,7 @@ class Home:
                     raise ValueError("Choose a .json filename")
                 write_report(target, self.report)
             except (OSError, ValueError) as exc:
-                messagebox.showerror(self.tr("Отчёт не сохранён", "Report not saved"), str(exc), parent=self.root)
+                messagebox.showerror(self.tr("Отчёт не сохранён", "Report not saved"), Words(self.lang).detail(exc), parent=self.root)
 
     def reveal(self):
         if not self.saved:
@@ -462,7 +553,7 @@ class Home:
             else:
                 subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(self.output.parent)])
         except OSError as exc:
-            messagebox.showerror(self.tr("Папка недоступна", "Cannot open folder"), str(exc), parent=self.root)
+            messagebox.showerror(self.tr("Папка недоступна", "Cannot open folder"), Words(self.lang).detail(exc), parent=self.root)
 
     def reset(self):
         if self.job:
