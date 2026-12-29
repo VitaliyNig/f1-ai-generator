@@ -97,6 +97,59 @@ def check_home(parent):
         app.close()
 
 
+def check_result(parent):
+    """Use a corner near the seam and a pit warning at the first sample."""
+    from f1_ai.gui import RESULT_TITLE
+
+    line = [[0, 0, 0], [200, 0, 0], [300, 0, 150], [0, 0, 130]]
+    cue = dict(gear="", modifier="0.9", start_m=720., apex_kph=84.)
+    display = dict(prompts=[dict(cue, position_m=[0, 0, 17])], lines_m=[line])
+    plot = dict(points_m=line, pit_points_m=line[1:], pit_faults=[0], guidance=display,
+                brake_points=[dict(position_m=line[0], id=8, gate=6)])
+    aid = dict(after=dict(main_drl=1, gear=1), gears=[dict(cue, brake_ids=[8], apex_m=4.)],
+               archive_readback=True, layer=dict(present=True))
+    part = dict(first_sample=0, last_sample=0, pit_centre=1, count=1, start_m=0., end_m=0.)
+    axis = dict(samples=3, axis_faults=dict(count=1, groups=[[1, 1]], central=0),
+                body=dict(wall_bad=0, floor_bad=0, wheel_bad=0), trackspace_bad=0, pit_centre_bad=1,
+                zero_pose=dict(wheel=dict(central=0), body=dict(central=0)))
+    pit = dict(status="Rejected", locations=dict(sections=[part]), vehicles=1, axis=axis,
+               settings=dict(steering="DONOR", shoulder="PAVED", tier=dict(total_lateral_m=.25, total_yaw_deg=4)),
+               checks=dict(axis=False, steering=True), curvature=dict(minimum_radius_m=20., required_radius_m=15.))
+    record = dict(operation="apply", status="Passed", plot=plot, pit_clearance=pit, guidance=aid,
+                  trajectory=dict(original_m=line, candidate_m=line, applied=True),
+                  export=dict(verification_only=False, changed_resources=3, unchanged_fragments=15, sha256="d"*64))
+    for lang in ("ru", "en"):
+        screen = tk.Toplevel(parent)
+        screen.attributes("-alpha", 0.0)
+        try:
+            app = Window(screen, lang=lang, guided=desktop.Result(0, record))
+            app.show_guided()
+            screen.geometry("1000x665")
+            screen.update()
+            app.panel.rows[0].invoke()
+            screen.update()
+            if app.operation != "result" or app.track.issue_index != 0 or app.paths.winfo_ismapped():
+                raise RuntimeError("The guided map did not isolate the saved result")
+            app.panel.tabs[1][1].invoke()
+            app.panel.rows[0].invoke()
+            screen.update()
+            if len(app.track.focused["points"]) != 2 or not app.show_cues.get():
+                raise RuntimeError("The prompt did not focus its own braking reference")
+            app.focus_button.invoke()
+            if app.panel.mode != "pit":
+                raise RuntimeError("Pit navigation did not restore the affected section")
+            app.mode.set(desktop.ACTIONS["export"].title)
+            app.change_mode()
+            if app.panel or "write_package" not in app.controls:
+                raise RuntimeError("Cannot return to the original-line calculation")
+            app.mode.set(RESULT_TITLE)
+            app.change_mode()
+            if app.report is not record or app.job is not None or app.controls:
+                raise RuntimeError("Reopening the result ran or modified a calculation")
+        finally:
+            screen.destroy()
+
+
 def check():
     root = tk.Tk()
     root.withdraw()
@@ -109,6 +162,8 @@ def check():
             os.environ[key] = profile
             try:
                 home = check_home(root)
+                check_result(root)
+                home["map_review"] = True
             finally:
                 if previous is None:
                     del os.environ[key]

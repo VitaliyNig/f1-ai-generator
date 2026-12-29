@@ -1,6 +1,60 @@
 """Short bilingual summaries of measured pit and driver-aid reports."""
 
-from .home_view import pit_summary
+
+def pit_summary(data, tr):
+    pit = data.get("pit_clearance", {})
+    info = data.get("pit_correction", {})
+    if pit.get("status") == "Passed":
+        if info.get("accepted"):
+            count = info["baseline"]["axis"]["axis_faults"]["count"]
+            if count:
+                return tr(f"Проблемных точек осталось 0 из {count}", f"All {count} failing samples cleared")
+            return tr("Исправлена кривизна линии", "Steering check passed after correction")
+        return tr("Проверка пройдена", "Clearance passed")
+    if pit.get("status") != "Rejected":
+        return tr("Недостаточно данных для проверки", "Insufficient clearance data")
+    count = pit["axis"]["axis_faults"]["count"]
+    if info.get("accepted"):
+        old = info["baseline"]["axis"]["axis_faults"]["count"]
+        if old > count:
+            return tr(f"Проблемных точек осталось {count} из {old}", f"{count} of {old} failing samples remain")
+        return tr("Линия исправлена частично", "Part of the lane was corrected")
+    if not count:
+        return tr("Слишком резкий поворот", "Turn too tight")
+    return tr(f"Проблемных точек — {count}", f"{count} failing samples")
+
+
+def map_summary(data, words):
+    """Show absolute counts and steering separately, even on a refused export."""
+    tr = words.choose
+    pit = data.get("pit_clearance", {})
+    correction = data.get("pit_correction", {})
+    count = pit.get("axis", {}).get("axis_faults", {}).get("count")
+    prior = correction.get("baseline", {}).get("axis", {}).get("axis_faults", {}).get("count")
+    samples = "—" if count is None else str(count)
+    if prior is not None and prior != count:
+        samples = f"{prior} → {count}"
+    checks = pit.get("checks", {})
+    radius = pit.get("curvature", {}).get("minimum_radius_m")
+    value = words.number(f"{radius:.2f}") + words.choose(" м", " m") if radius is not None else "—"
+    aid = data.get("guidance", {}).get("after", {})
+    return (
+        (tr("Проблемные точки", "Failing pit samples"), samples, checks.get("axis")),
+        (tr("Мин. радиус", "Min. pit radius"), value, checks.get("steering")),
+        (tr("Участки DRL", "DRL sections"), str(aid.get("main_drl", "—")), None),
+        (tr("Подсказки передач", "Gear prompts"), str(aid.get("gear", "—")), None),
+    )
+
+
+def pit_location(row, tr):
+    """Use one rounded distance for an isolated sample, including the entry."""
+    if "at_m" in row:
+        return str(round(row["at_m"])) + tr(" м", " m")
+    if "start_m" in row:
+        a, b = round(row["start_m"]), round(row["end_m"])
+        return (str(a) if a == b else f"{a}–{b}") + tr(" м", " m")
+    a, b = row["segments"]
+    return tr(f"Сегмент {a}", f"Segment {a}") if a == b else tr(f"Сегменты {a}–{b}", f"Segments {a}–{b}")
 
 
 def pit_causes(row, tr):
@@ -8,13 +62,13 @@ def pit_causes(row, tr):
     causes = row.get("causes", {})
     labels = []
     if causes.get("wall"):
-        labels.append(tr("ограждение", "barrier"))
+        labels.append(tr("мало места у ограждения", "insufficient barrier clearance"))
     if causes.get("floor"):
-        labels.append(tr("опора под кузовом", "floor support"))
+        labels.append(tr("нет опоры под днищем", "insufficient floor support"))
     if causes.get("unresolved"):
         labels.append(tr("не найдено покрытие под шиной", "missing tyre surface"))
     if causes.get("wheel", 0) > causes.get("unresolved", 0):
-        labels.append(tr("опора колёс", "tyre support"))
+        labels.append(tr("недостаточная опора колёс", "insufficient tyre support"))
     if row.get("physical") and not labels:
         labels.append(tr("кузов или колёса", "body or tyres"))
     if row.get("trackspace"):
@@ -91,17 +145,11 @@ def pit_rows(data, tr):
             yield "normal", tr("Участки с замечаниями. Расстояния примерные, от начала пит-лейна.",
                                "Affected sections. Distances are approximate, from pit entry.")
             for row in locations["sections"][:32]:
-                if "start_m" in row:
-                    lo, hi = round(row["start_m"]), round(row["end_m"])
-                    location = (f"{lo}–{hi}" if lo != hi else str(lo)) + tr(" м", " m")
-                else:
-                    lo, hi = row["segments"]
-                    location = tr("Сегменты ", "Segments ") + f"{lo}–{hi}"
-                yield "normal", f"{location}   ·   " + pit_causes(row, tr)
+                yield "normal", pit_location(row, tr) + "   ·   " + pit_causes(row, tr)
         yield "normal", tr(
-            "Откройте «Инструменты» → «Трасса» и нажмите «К замечанию», чтобы приблизить проблемные места. "
+            "Откройте «Инструменты» и выберите участок в списке «Пит-лейн», чтобы увидеть его на карте. "
             "Проверьте границы, покрытие и ограждения в редакторе. Генератор не переносит стены и боксы.",
-            "Open Advanced tools → Track and choose Next issue to zoom in. Check lane limits, surface and barriers "
+            "Open Advanced tools and choose a section under Pit lane to zoom in. Check lane limits, surface and barriers "
             "in the editor. The generator leaves walls and pit boxes in place.")
     tier = pit.get("settings", {}).get("tier", {})
     margin = f"{tier.get('total_lateral_m', 0.)*100:.0f}"
@@ -132,7 +180,7 @@ def guidance_rows(data, tr):
         "Для пит-лейна создан отдельный участок DRL.", "Added a separate DRL interval on the pit lane.")
     auto, forced = new["automatic"], new["forced"]
     yield "normal", tr(
-        f"Передачу выбирает игра в {auto} случаях. Сохранено явных указаний автора — {forced}. "
+        f"Автоматический выбор передачи — {auto}. Сохранено указаний автора — {forced}. "
         "Подсказки привязаны к итоговым поворотам, торможению и профилям скорости на сухой трассе.",
         f"Game-selected gears    {auto}. Preserved forced gears    {forced}. "
         "Prompts use final turns, braking references and dry speed profiles.")

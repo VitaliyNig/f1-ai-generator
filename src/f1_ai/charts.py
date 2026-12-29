@@ -4,7 +4,7 @@ from bisect import bisect_left
 import math
 import tkinter as tk
 
-from .driver_report import pit_causes
+from .driver_report import pit_causes, pit_location
 from .review import map_data
 from .ui_text import Words
 
@@ -83,6 +83,7 @@ class CircuitMap(Plot):
         self.applied = bool(data.get("trajectory", {}).get("applied"))
         self.pit_faults = data.get("plot", {}).get("pit_faults", ())
         self.guidance = data.get("plot", {}).get("guidance")
+        self.gears = data.get("guidance", {}).get("gears", ())
         locations = data.get("pit_clearance", {}).get("locations", {})
         self.issues = [row for row in locations.get("sections", ())
                        if 0 <= row["first_sample"] <= row["last_sample"] < len(pit)]
@@ -105,26 +106,46 @@ class CircuitMap(Plot):
         self.markers = []
         self.redraw()
 
-    def focus_pit(self):
-        """Cycle through measured areas. Use exactly the plot samples from the audit."""
+    def focus_pit(self, index=None):
+        """Focus a measured area, or cycle through the exact samples from the audit."""
         if not self.issues or not self.model:
             return ""
-        self.issue_index = (self.issue_index+1) % len(self.issues)
+        if index is None:
+            index = (self.issue_index+1) % len(self.issues)
+        self.issue_index = index
         item = self.issues[self.issue_index]
         self.focused = item
         self.redraw()
         label = self.t.choose("Пит-лейн", "Pit lane") + f"  {self.issue_index+1}/{len(self.issues)}"
-        if "start_m" in item:
-            label += f"  ·  {item['start_m']:.0f}–{item['end_m']:.0f} {self.t('m')}"
+        if "start_m" in item or "at_m" in item:
+            label += "  ·  " + pit_location(item, self.t.choose) + self.t.choose(" от въезда", " from entry")
         if reasons := pit_causes(item, self.t.choose):
             label += "  ·  " + reasons
-        if "at_m" in item:
-            label += f"  ·  {item['at_m']:.0f} {self.t('m')}" + self.t.choose(" от въезда", " from entry")
         if item.get("actual") is not None and item.get("target") is not None:
             current, needed = (self.t.number(f"{item[k]:.2f}") for k in ("actual", "target"))
             label += self.t.choose(f"  ·  радиус {current} м при минимуме {needed} м",
                                    f"  ·  radius {current} m, minimum {needed} m")
         return label
+
+    def focus_prompt(self, index):
+        """Frame the prompt start and its own brake markers, including seam turns."""
+        if not self.guidance or not self.model:
+            return ""
+        marker = self.guidance["prompts"][index]
+        ids = self.gears[index]["brake_ids"]
+        anchors = [item["position_m"] for item in self.model[3]
+                   if item["id"] in ids and item.get("position_m") is not None]
+        self.focused = dict(prompt=marker, points=[marker["position_m"], *anchors])
+        self.redraw()
+        gear = marker["gear"]
+        choice = f"Передача — {gear}." if gear else "Передачу выбирает игра."
+        position = round(marker["start_m"])
+        speed = round(marker["apex_kph"])
+        return self.t.choose(
+            f"Начало подсказки — {position} м от старта. {choice} Расчётная скорость в повороте — {speed} км/ч.",
+            f"Prompt begins {position} m from the start. Gear   {gear or 'game-selected'}. "
+            f"Modelled corner speed   {speed} km/h.",
+        )
 
     def _begin(self, event):
         self.start = event.x, event.y, self.dx, self.dy
@@ -185,8 +206,12 @@ class CircuitMap(Plot):
         base_scale = min((w - 94) / max(span_x, 1.0), max(5, h - 90) / max(span_z, 1.0))
         mid_x, mid_z = (max(ax) + min(ax)) / 2, (max(az) + min(az)) / 2
         if self.focused:
-            first, last = self.focused["first_sample"], self.focused["last_sample"]
-            xs, _, zs = zip(*pit[first:last+1])
+            if "prompt" in self.focused:
+                region = self.focused["points"]
+            else:
+                first, last = self.focused["first_sample"], self.focused["last_sample"]
+                region = pit[first:last+1]
+            xs, _, zs = zip(*region)
             fit = min((w-140)/max(max(xs)-min(xs), 40.), (h-130)/max(max(zs)-min(zs), 30.))
             self.zoom = min(96., max(1., fit/max(base_scale, .001)))
             self.dx = (mid_x-(max(xs)+min(xs))*.5)*base_scale*self.zoom
@@ -258,6 +283,8 @@ class CircuitMap(Plot):
         if self.guidance and self.show_cues:
             for marker in self.guidance["prompts"]:
                 x, y = xy(marker["position_m"])
+                if self.focused and self.focused.get("prompt") is marker:
+                    self.create_oval(x-12, y-12, x+12, y+12, outline=CUE, width=2)
                 self.create_polygon(x-5, y-6, x+5, y-6, x, y+5, fill=TITLE, outline=BG)
                 self.markers.insert(0, (x, y, marker))
             keys.append((TITLE, "Gear"))

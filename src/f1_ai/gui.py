@@ -32,6 +32,10 @@ from .files import fresh_path
 from .jobs import diagnostic, write_report
 from .ui_text import Words
 from .ui_review import translated_rows
+from .result_panel import ResultPanel
+from .driver_report import map_summary
+
+RESULT_TITLE = "Calculation result"
 
 TITLE_FONT = ("Segoe UI Semibold", 14)
 LABEL_FONT = ("Segoe UI Semibold", 9)
@@ -228,7 +232,10 @@ def vehicle_names(keys, words):
 
 
 class Window:
-    def __init__(self, root, *, lang="en"):
+    def __init__(self, root, *, lang="en", guided=None):
+        self.guided = guided
+        self.guided_game = None
+        self.panel = None
         self.t = Words(lang)
         self.root = root
         self.job = self.report = None
@@ -262,6 +269,7 @@ class Window:
         main.columnconfigure(1, weight=1)
         self._sidebar(main)
         self._workspace(main)
+        self.tabs.bind("<<NotebookTabChanged>>", self._indicators)
         self._footer()
         self.inputs["game"].trace_add("write", self._forget_game)
         self.inputs["report"].trace_add("write", self._telemetry_choices)
@@ -273,6 +281,8 @@ class Window:
 
     @property
     def operation(self):
+        if self.guided and self.mode.get() == RESULT_TITLE:
+            return "result"
         return next(key for key, action in desktop.ACTIONS.items() if action.title == self.mode.get())
 
     def _label(self, parent, title, **options):
@@ -314,7 +324,10 @@ class Window:
         top = box(frame, padx=16, pady=13)
         top.grid(row=0, column=0, sticky="ew")
         self._label(top, "CALCULATION", fg=MUTED, font=LABEL_FONT).pack(fill="x", pady=(0, 6))
-        self.operation_menu = combo(top, self.mode, [action.title for action in desktop.ACTIONS.values()], words=self.t, width=20)
+        actions = [action.title for action in desktop.ACTIONS.values()]
+        if self.guided:
+            actions.insert(0, RESULT_TITLE)
+        self.operation_menu = combo(top, self.mode, actions, words=self.t, width=20)
         self.operation_menu.pack(fill="x")
         self.operation_menu.bind("<<ComboboxSelected>>", self.change_mode)
         self.help = self._label(top, "", fg=MUTED, font=SMALL, wraplength=276)
@@ -544,8 +557,34 @@ class Window:
             elif end > y + page:
                 self.form_canvas.yview_moveto((end - page + 10) / extent)
 
+    def show_guided(self):
+        self.guided_game = self.latest_game
+        self.mode.set(RESULT_TITLE)
+        self.change_mode()
+
     def change_mode(self, _event=None):
         op = self.operation
+        self.panel = None
+        if op == "result":
+            self.paths.grid_remove()
+            self.help.configure(text=self.t.choose(
+                "Для нового расчёта выберите другую операцию в меню выше.",
+                "Choose a different operation above to run a new calculation.",
+            ))
+            self.detect.state(["disabled"])
+            self.game.state(["disabled"])
+            self.cancel_button.pack_forget()
+            self.run.configure(command=self.close, text=self.t.choose("Назад", "Back"))
+            self.finish(self.guided)
+            if self.track.model:
+                self.tabs.select(self.pages["Track"])
+            self._options()
+            return
+        self.detect.state(["!disabled"])
+        self.game.state(["!disabled"])
+        if not self.cancel_button.winfo_manager():
+            self.cancel_button.pack(side="right", padx=(8, 0), before=self.run)
+        self.run.configure(command=self.start)
         action = desktop.ACTIONS[op]
         self.help.configure(text=self.t(action.help))
         for group in self.path_widgets.values():
@@ -625,6 +664,9 @@ class Window:
             widget.destroy()
         self.controls.clear()
         op = self.operation
+        if op == "result":
+            self.panel = ResultPanel(self)
+            return
         self.run.configure(text=self.t(desktop.ACTIONS[op].caption))
         if op in ("generate", "profiles", "strategy"):
             game = GAMES[self.game_id.get()]
@@ -827,7 +869,7 @@ class Window:
             button.configure(state="normal" if self.report and not active else "disabled")
 
     def start(self, forced=None):
-        if self.job or self.closing:
+        if self.job or self.closing or self.operation == "result":
             return
         if forced == "benchmark":
             self.mode.set(desktop.ACTIONS["benchmark"].title)
@@ -891,7 +933,7 @@ class Window:
                 self.welcome.grid()
             return
         self.report = data
-        self.view_game = self.latest_game
+        self.view_game = self.guided_game if result is self.guided else self.latest_game
         if info := review.build_info(data):
             self.build = info
             caps = info["capabilities"]
@@ -952,7 +994,8 @@ class Window:
             self.notify("BLOCKED", data["export_blocked"], RED)
         elif name == "pit-audit" and result.code == 3:
             self.notify("REJECTED", "Review pit checks and red marks on Track. No files were changed.", ORANGE)
-        elif name == "export" and data.get("pit_clearance", {}).get("status") in ("Rejected", "Inconclusive"):
+        elif (name == "export" and data.get("export")
+              and data.get("pit_clearance", {}).get("status") in ("Rejected", "Inconclusive")):
             title = "Archive checked in memory" if data["export"]["verification_only"] else "New archive verified"
             self.notify(
                 "REVIEW", self.t.choose(
@@ -1000,15 +1043,27 @@ class Window:
         )
         self.tabs.select(self.pages[tab])
 
+    def _indicators(self, _event=None):
+        if not self.report:
+            return
+        if self.report.get("operation") == "apply" and self.tabs.select() == str(self.pages["Track"]):
+            rows = map_summary(self.report, self.t)
+            for (caption, value), (name, number, status) in zip(self.cards, rows, strict=True):
+                caption.configure(text=name)
+                value.configure(text=number, fg=ORANGE if status is False else ACCENT if status else TITLE)
+            return
+        rows = review.indicators(self.report, self.car.get())
+        for i, ((caption, value), (name, number)) in enumerate(zip(self.cards, rows)):
+            caption.configure(text=self.t(name))
+            value.configure(text=self.t.quantity(number), fg=TITLE if i else ACCENT)
+
     def show_vehicle(self, _event=None):
         if not self.report:
             return
         if _event is not None and self.vehicle_title.get() in self.vehicle_ids:
             self.car.set(self.vehicle_ids[self.vehicle_title.get()])
         car = self.car.get()
-        for (caption, value), (name, number) in zip(self.cards, review.indicators(self.report, car)):
-            caption.configure(text=self.t(name))
-            value.configure(text=self.t.quantity(number))
+        self._indicators()
         self.views = {chart.title: chart for chart in map(self.t.chart, review.charts(self.report, car))}
         titles = list(self.views)
         self.curves.configure(values=titles)
@@ -1035,8 +1090,23 @@ class Window:
     def _plot(self, _event=None):
         self.graph.set(self.views.get(self.series.get()))
 
-    def focus_pit(self):
-        self.map_message.configure(text=self.track.focus_pit())
+    def focus_pit(self, index=None):
+        if not self.track.issues:
+            return
+        self.tabs.select(self.pages["Track"])
+        self.map_message.configure(text=self.track.focus_pit(index))
+        if self.panel:
+            if self.panel.mode != "pit":
+                self.panel.render("pit")
+            self.panel.highlight("pit", self.track.issue_index)
+
+    def focus_prompt(self, index):
+        self.tabs.select(self.pages["Track"])
+        self.show_cues.set(True)
+        self._markers()
+        self.map_message.configure(text=self.track.focus_prompt(index))
+        if self.panel:
+            self.panel.highlight("gears", index)
 
     def _markers(self):
         self.track.show_marks = self.show_marks.get()

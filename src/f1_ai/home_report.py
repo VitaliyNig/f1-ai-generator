@@ -92,7 +92,7 @@ def sections(app):
     words = Words(app.lang)
     if app.issue:
         yield ("warning", explanation(tr, app.issue, data))
-        if app.issue[1]:
+        if app.issue[1] and app.issue[1] != "Package blocked by --require-pit-clearance. No archive was created.":
             detail = words.detail(app.issue[1])
             if detail:
                 yield ("muted", detail)

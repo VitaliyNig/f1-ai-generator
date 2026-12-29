@@ -1,6 +1,6 @@
 # Driver aids in the guided calculation
 
-**Calculate and apply all** updates the corner display intervals for the dynamic racing line (DRL) and the turn prompts (`suggested_gear`). Both refer to the final main route. In **Advanced tools → Track**, toggle **DRL and gears**. Yellow marks the selected corners. A triangle marks the start of each gear prompt. Hover to inspect its distance, gear selection and radius modifier. **Checks** lists the supporting turns.
+**Calculate and apply all** updates the corner display intervals for the dynamic racing line (DRL) and the turn prompts (`suggested_gear`). Both refer to the final main route. After saving, open **Advanced tools → Calculation result** and select **DRL and gears**. Pick a prompt to frame its start and the corresponding brake markers. The list shows the start distance and the estimated speed in the turn. Auto means the game chooses the gear. To hide this layer, clear **DRL and gears** under the map. Yellow marks the selected corners. A triangle marks the start of each gear prompt. Hover to inspect its distance, gear selection and radius modifier. **Checks** lists the supporting turns. To revisit a pit warning, choose **Pit lane** and select its distance from entry. Browsing the result cannot start another calculation. Use the operation menu for a new job or to return to this map.
 
 Choose **Settings → Update the racing aid and gear hints** to turn this off. The command-line equivalent is `f1-ai apply track.zip --keep-guidance`. Existing-line `export` also leaves these elements alone.
 

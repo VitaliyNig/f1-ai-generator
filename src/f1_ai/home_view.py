@@ -9,6 +9,7 @@ from tkinter import font as tkfont
 
 from . import __version__
 from .catalog import GAMES
+from .driver_report import pit_summary
 
 BG = "#0b111a"
 CARD = "#131e2b"
@@ -809,6 +810,9 @@ class Dashboard:
                              "Check tyre support and pit lane limits.")
         elif pit.get("status") == "Inconclusive":
             warning = tr("Недостаточно данных для проверки пит-лейна.", "Pit clearance could not be verified.")
+        if "pit_map" not in self.visible and data.get("plot", {}).get("guidance"):
+            self._button("cue_map", 372, 393, 174, 34, tr("DRL и передачи", "DRL and gears"), app.open_tools,
+                         flat="#10272b", fg=ACCENT, size=14, stroke="#28534e")
         self._text(
             63, 444, warning if review else tr("В игре не проверялось.", "No in-game test."), 15, SOFT, limit=476
         )
@@ -867,29 +871,6 @@ class Dashboard:
         for key, btn in self.buttons.items():
             if key not in self.visible:
                 btn.place_forget()
-
-
-def pit_summary(data, tr):
-    pit = data.get("pit_clearance", {})
-    info = data.get("pit_correction", {})
-    if pit.get("status") == "Passed":
-        if info.get("accepted"):
-            count = info["baseline"]["axis"]["axis_faults"]["count"]
-            if count:
-                return tr(f"Проблемных точек осталось 0 из {count}", f"All {count} failing samples cleared")
-            return tr("Исправлена кривизна линии", "Steering check passed after correction")
-        return tr("Проверка пройдена", "Clearance passed")
-    if pit.get("status") != "Rejected":
-        return tr("Недостаточно данных для проверки", "Insufficient clearance data")
-    count = pit["axis"]["axis_faults"]["count"]
-    if info.get("accepted"):
-        old = info["baseline"]["axis"]["axis_faults"]["count"]
-        if old > count:
-            return tr(f"Проблемных точек осталось {count} из {old}", f"{count} of {old} failing samples remain")
-        return tr("Линия исправлена частично", "Part of the lane was corrected")
-    if not count:
-        return tr("Слишком резкий поворот", "Turn too tight")
-    return tr(f"Проблемных точек — {count}", f"{count} failing samples")
 
 
 def has_warnings(data):

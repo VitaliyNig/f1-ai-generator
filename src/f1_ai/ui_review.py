@@ -3,7 +3,7 @@
 import re
 
 from . import review
-from .driver_report import pit_causes
+from .driver_report import pit_causes, pit_location
 
 
 def _pit_checks(pit, t):
@@ -20,9 +20,10 @@ def _pit_checks(pit, t):
     faults = axis["axis_faults"]
     yield (pit["status"], "Проверка пит-лейна",
            f"Замечания в {faults['count']} из {axis['samples']} точек. Внутри пит-лейна — {faults['central']}.")
+    shoulder = "твёрдое покрытие" if options["shoulder"] == "PAVED" else "допустим выезд одним колесом"
     yield ("Info", "Условия", t.number(
-        f"Машин — {pit['vehicles']}. Рулевое управление — {t(options['steering']).lower()}. "
-        f"Обочина — {t(options['shoulder']).lower()}. Запас ±{tier['total_lateral_m']:.2f} м и ±{tier['total_yaw_deg']:.0f}°."
+        f"Машин — {pit['vehicles']}. Угол поворота руля — {t(options['steering']).lower()}. "
+        f"Обочина — {shoulder}. Смещение ±{tier['total_lateral_m']:.2f} м, поворот ±{tier['total_yaw_deg']:.0f}°."
     ))
     for title, count in (("Стены", body["wall_bad"]), ("Днище", body["floor_bad"]),
                          ("Опора колёс", body["wheel_bad"]), ("Границы движения", axis["trackspace_bad"]),
@@ -59,13 +60,9 @@ def _specific(data, t):
     if pit:
         yield from _pit_checks(pit, t)
         for part in pit.get("locations", {}).get("sections", ()):
+            x = pit_location(part, t.choose)
             if "start_m" in part:
-                start, end = round(part["start_m"]), round(part["end_m"])
-                x = t.choose(f"Примерно {start}–{end} м от начала пит-лейна",
-                             f"About {start}–{end} m from pit entry")
-            else:
-                lo, hi = part["segments"]
-                x = t.choose(f"Сегменты {lo}–{hi}", f"Segments {lo}–{hi}")
+                x = t.choose(f"Около {x} от въезда", f"About {x} from pit entry")
             label = pit_causes(part, t.choose)
             if label:
                 x += "   ·   " + label

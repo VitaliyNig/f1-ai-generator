@@ -196,6 +196,26 @@ class Desktop(unittest.TestCase):
         self.assertEqual(chart.markers, (4.0,))
         self.assertEqual(chart.bands, ((0.0, 5.0),))
 
+    def test_map_counts_keep_steering_independent_and_localize_distances(self):
+        from f1_ai.driver_report import map_summary, pit_location
+        from f1_ai.ui_text import Words
+
+        ru, en = Words("ru"), Words("en")
+        prior = dict(axis=dict(axis_faults=dict(count=12)))
+        pit = dict(checks=dict(axis=True, steering=False), curvature=dict(minimum_radius_m=12.4),
+                   axis=dict(axis_faults=dict(count=0)))
+        sample = dict(pit_clearance=pit, pit_correction=dict(baseline=prior),
+                      guidance=dict(after=dict(main_drl=3, gear=8)))
+        rows = map_summary(sample, ru)
+        self.assertEqual([x[1] for x in rows], ["12 → 0", "12,40 м", "3", "8"])
+        self.assertEqual([x[2] for x in rows], [True, False, None, None])
+        self.assertEqual(map_summary(sample, en)[1][1], "12.40 m")
+        self.assertEqual(map_summary({}, en)[0][1:], ("—", None))
+        self.assertEqual(pit_location(dict(start_m=0., end_m=.12), ru.choose), "0 м")
+        self.assertEqual(pit_location(dict(at_m=150.8), en.choose), "151 m")
+        self.assertEqual(pit_location(dict(start_m=40.6, end_m=51.2), ru.choose), "41–51 м")
+        self.assertEqual(pit_location(dict(segments=(3, 3)), en.choose), "Segment 3")
+
     def test_driver_settings_and_locale_do_not_change_cli_identifiers(self):
         from f1_ai.ui_text import Words
         from f1_ai.ui_review import translated_rows

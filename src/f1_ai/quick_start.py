@@ -499,7 +499,10 @@ class Home:
             self.tools.root.lift()
             return
         dialog = tk.Toplevel(self.root)
-        app = self.tools = Window(dialog, lang=self.lang)
+        guided = None
+        if self.saved or (self.report and self.report.get("pit_clearance") and self.report.get("plot")):
+            guided = desktop.Result(0 if self.saved else 3, self.report)
+        app = self.tools = Window(dialog, lang=self.lang, guided=guided)
         dialog.title(self.tr("Инструменты", "Tools") + "  ·  F1 AI Generator")
         if self.game:
             app.inputs["game"].set(str(self.game.root))
@@ -508,11 +511,8 @@ class Home:
             app.latest_game = str(self.game.root)
         if self.package:
             app.inputs["package"].set(str(self.package))
-        if self.saved or (self.report and self.report.get("pit_clearance") and self.report.get("plot")):
-            app.mode.set(desktop.ACTIONS["export"].title)
-            app.change_mode()
-            app.finish(desktop.Result(0 if self.saved else 3, self.report))
-            app.tabs.select(app.pages["Track"])
+        if guided:
+            app.show_guided()
         elif self.preview:
             app.finish(desktop.Result(0, self.preview))
         # Closing tools during a calculation follows the same cooperative stop
