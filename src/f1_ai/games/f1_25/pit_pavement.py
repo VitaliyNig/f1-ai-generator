@@ -81,3 +81,33 @@ def raised_hits(triangles, half, floor, plane, tolerance, box_test):
     bounds = half.copy()
     bounds[:, 1] = (upper - tolerance) / 2
     return box_test(shifted, bounds)
+
+
+ASPHALT = ("SDT+", "PDT+", "MKNG")
+
+
+def follows_bank(surface, points, right, tangent, probes, tyres, tolerance, max_step):
+    """Certify a smooth cross slope with a plane independent of the tyre.
+
+    Re-trace all witnesses without seam inference. The wheel's own regression
+    cannot be used to erase an abrupt step or to establish the bank angle.
+    """
+    offsets = np.vstack((probes, [0., 0.]))
+    body = (points[:, None] + right[:, None] * offsets[None, :, 0, None]
+            + tangent[:, None] * offsets[None, :, 1, None])
+    xyz = np.concatenate((body, tyres), axis=1)
+    y, codes, ok = surface.ground_hit(xyz, infer_seams=False)
+    direct = (ok & np.isin(codes, ASPHALT)).reshape(xyz.shape[:2]).all(1)
+    h = y.reshape(xyz.shape[:2])
+    design = np.column_stack((offsets, np.ones(len(offsets))))
+    observations = h[:, :len(offsets)]
+    plane = np.where(direct[:, None], observations, 0.) @ np.linalg.pinv(design).T
+    fit = np.max(np.abs(observations - plane @ design.T), axis=1)
+    cross, along, intercept = plane.T
+    valid = (direct & (fit <= tolerance) & (np.abs(cross) > MAX_GRADE)
+             & (np.abs(along) <= MAX_GRADE) & (1. / np.hypot(1., cross) >= .9))
+    delta = tyres - points[:, None]
+    slope = cross[:, None] * right + along[:, None] * tangent
+    residual = h[:, len(offsets):] - intercept[:, None] - np.einsum("ijk,ik->ij", delta, slope)
+    return (valid & (np.max(np.abs(residual), axis=1) <= .015)
+            & (np.ptp(residual, axis=1) <= max_step + 1e-6))

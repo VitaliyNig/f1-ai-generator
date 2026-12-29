@@ -322,6 +322,7 @@ class Surface:
         sample_count = 0
         inferred_count = 0
         paved_count = 0
+        bank_count = 0
         check_paving = hasattr(self, "pit_paved")
         for wheels in unique.values():
             for a in range(0, len(points), 512):
@@ -387,7 +388,16 @@ class Surface:
                         vg[:, :, 1:] & vg[:, :, :-1], np.abs(yg[:, :, 1:] - yg[:, :, :-1]) - max_grade * sz, 0.0
                     )
                     adj_excess = np.maximum(adj_x.max(axis=(1, 2)), adj_z.max(axis=(1, 2)))
-                    stable = v.all(1) & (step <= max_step + 1e-6) & (adj_excess <= max_step * 0.65 + 1e-6)
+                    adjacent = adj_excess <= max_step * 0.65 + 1e-6
+                    stable = v.all(1) & (step <= max_step + 1e-6) & adjacent
+                    if check_paving:
+                        # Keep the absolute adjacent-step guard on every bank.
+                        rows = np.flatnonzero(~stable & hard.all(1) & adjacent & (np.abs(coef[:, 0]) > max_grade))
+                        if len(rows):
+                            from .pit_pavement import follows_bank
+                            stable[rows] = follows_bank(self, p[rows], r[rows], f[rows], body_offsets(False),
+                                                        positions[rows], FLOOR_SEAM_TOLERANCE, max_step)
+                            bank_count += int(stable[rows].sum())
                     wheel_hard.append(hard.all(1))
                     wheel_valid.append(accepted & stable)
                     grass_data.append((positions, y, grass))
@@ -428,6 +438,7 @@ class Surface:
             max_step_m=max_step,
             ground_samples=sample_count,
             connected_paving_samples=paved_count,
+            banked_wheel_grids=bank_count,
             inferred_hard_seam_samples=inferred_count,
             inferred_count_scope='Evaluated wheel-grid samples, including repeats across poses/wheels/unique geometry profiles; not unique physical locations.',
             scope='Finite full-tyre-projection grid at authored nominal wheel positions; bounded missing-only seam inference, not measured contact patches.',

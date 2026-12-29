@@ -125,3 +125,60 @@ class PitPavement(unittest.TestCase):
         self.assertFalse(ok[0])
         self.assertEqual(counts["floor_bad"], 1)
         self.assertEqual(counts["wall_bad"], 1)
+
+
+class Bank:
+    """Independent analytic road. Cross grade and heading are in world XZ."""
+    def __init__(self, grade, heading, *, fault="", along=0.):
+        self.grade, self.fault, self.along = grade, fault, along
+        self.heading = heading
+        self.right = np.cross(heading, [0., 1., 0.])
+
+    def run(self, origins, directions, output):
+        x, z = origins @ self.right, origins @ self.heading
+        y = self.grade*x + self.along*z
+        side = x > .75
+        if self.fault == "step":
+            y = y + .07 * side
+        elif self.fault == "drop":
+            y = y - .07 * side
+        elif self.fault == "shelf":
+            y = y + .1 * (x > .3)
+        ok = np.where(side & (self.fault == "gap"), -1, 0)
+        return dict(geomID=ok, primID=np.zeros(len(y), int), tfar=origins[:, 1]-y)
+
+
+def on_bank(grade, heading, width=.27, *, fault="", along=0., pit=True):
+    deck = road(pit=pit)
+    deck._ground_scene = Bank(grade, heading, fault=fault, along=along)
+    if fault == "kerb":
+        deck.ground_codes[0] = "RMBL"
+    fleet = [dict(wheels=[dict(w, half_width=width) for w in FLEET[0]["wheels"]])]
+    return deck.wheel_support(POINT, heading[None], fleet)
+
+
+class CrossSlope(unittest.TestCase):
+    def test_smooth_bank_is_distinct_from_longitudinal_grade_or_a_kerb(self):
+        for sign in (-1, 1):
+            grade = sign * .3
+            heading = HEADING[0]
+            self.assertFalse(on_bank(grade, heading, pit=False)[0][0])
+            ok, evidence = on_bank(grade, heading)
+            self.assertTrue(ok[0])
+            self.assertEqual(evidence["banked_wheel_grids"], 4)
+            self.assertFalse(on_bank(grade, heading, along=.23)[0][0])
+            self.assertFalse(on_bank(sign*.55, heading)[0][0])
+            for defect in ("step", "drop", "shelf", "gap", "kerb"):
+                self.assertFalse(on_bank(grade, heading, fault=defect)[0][0])
+
+    def test_rotated_bank_pairs(self):
+        rng = np.random.default_rng(18731)
+        for i in range(64):
+            yaw = rng.uniform(-np.pi, np.pi)
+            heading = np.array([np.sin(yaw), 0., np.cos(yaw)])
+            grade = rng.choice([-1., 1.]) * rng.uniform(.28, .36)
+            width = rng.uniform(.22, .29)
+            self.assertFalse(on_bank(grade, heading, width, pit=False)[0][0])
+            self.assertTrue(on_bank(grade, heading, width)[0][0])
+            for defect in ("step", "drop", "shelf", "gap", "kerb"):
+                self.assertFalse(on_bank(grade, heading, width, fault=defect)[0][0])
